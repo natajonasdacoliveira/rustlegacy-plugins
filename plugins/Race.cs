@@ -1577,7 +1577,7 @@ public class Race : RustPlugin
 	{
 		var nose = f.Car.WorldRotation.Forward;
 		f.Pushes = m.Vehicle == ByCar && straight && f.Boost > (f.Pushes ? 0.1f : 0.9f) && nose.Dot( (to - f.Car.WorldPosition).Normal ) > 0.97f;
-		if ( f.Pushes && f.Car.Driveable && f.Car.ForwardSpeed > 5f && f.Car.ForwardSpeed < 25f ) f.Car.Body.Velocity += nose * 0.5f * M;
+		if ( f.Pushes && f.Car.Driveable && f.Car.ForwardSpeed > 5f && f.Car.ForwardSpeed < 30f ) f.Car.Body.Velocity += nose * 0.5f * M;
 	}
 
 	/// <summary>Five times a second: the gauge empties while the car boosts, else it fills up.</summary>

@@ -5,8 +5,10 @@
 // 3, 2, 1, GO, then push the ball into the other goal. First to 5 goals, or the best score after 5 minutes; a draw goes on until the next goal.
 // The last one who touched the ball scores. After a goal everyone goes back to their side. A car on its roof or stuck for 3 seconds is put
 // back on its wheels, a ball that leaves the pitch comes back to the centre. The foot of the walls is sloped: the ball rolls back to the field.
+// Shift is a rocket: it also pushes in the air. Its gauge fills on the pads that glow: the big ones, in the corners and by the halfway line, fill it
+// up, the small ones add a little. Space jumps, once more in the air, where W, S, A and D turn the car and Ctrl rolls it. Ctrl is the handbrake.
 // Nobody is hurt, no car takes damage or needs fuel, and nobody gets out of their car.
-// The pitch floats in the sky above the island, the same on every map. Several matches run at once: each has its own room (PluginRoom),
+// The stadium floats in the sky above the island, closed by glass, the same on every map. Several matches run at once: each has its own room (PluginRoom),
 // that the island and the other matches never see, hear or touch.
 // Your own inventory and health are put aside while you play and given back at the end, when you leave, when you disconnect and after a
 // crash; you come back where you were.
@@ -47,14 +49,16 @@ public class CatamountLeagueData
 	public Dictionary<string, string> Names { get; set; } = new Dictionary<string, string>();
 }
 
-/// <summary>A cube of the pitch, in meters from its centre (z 0: the ground).</summary>
-public class CatamountLeagueBlock
+/// <summary>A pad on the ground that fills the boost of the cars.</summary>
+public class CatamountLeaguePad
 {
+	/// <summary>In meters from the centre.</summary>
 	public Vector3 At { get; set; }
-	public float Side { get; set; }
-	public float Yaw { get; set; }
-	public float Pitch { get; set; }
-	public string Color { get; set; } = "";
+	/// <summary>It fills the gauge up; else it adds a little.</summary>
+	public bool Big { get; set; }
+	public GameObject Prop { get; set; }
+	/// <summary>RealTime when it glows again; 0: it does.</summary>
+	public float BackAt { get; set; }
 }
 
 /// <summary>A player or a bot of the match.</summary>
@@ -77,6 +81,9 @@ public class CatamountLeaguePlayer
 	public float PlacedAt { get; set; }
 	/// <summary>RealTime when their car was last on its wheels and free to move.</summary>
 	public float FineAt { get; set; }
+	/// <summary>What is left of their boost, 0 to 1, and the 20ths their gauge shows.</summary>
+	public float Boost { get; set; }
+	public int Gauge { get; set; } = -1;
 }
 
 public class CatamountLeagueMatch
@@ -110,6 +117,10 @@ public class CatamountLeagueMatch
 	/// <summary>The middle of the ground, in the world.</summary>
 	public Vector3 Centre { get; set; }
 	public GameObject Ball { get; set; }
+	/// <summary>The floodlights, and whether they are on.</summary>
+	public List<GameObject> Lights { get; set; } = new List<GameObject>();
+	public bool Lit { get; set; }
+	public List<CatamountLeaguePad> Pads { get; set; } = new List<CatamountLeaguePad>();
 	/// <summary>The ball's velocity at the last look, in meters per second.</summary>
 	public Vector3 Speed { get; set; }
 	/// <summary>Who touched the ball last, a SteamID or the name of a bot; they may have left since.</summary>
@@ -141,11 +152,23 @@ public class CatamountLeague : RustPlugin
 	const string BallModel = "models/plugins/ball.vmdl";
 	/// <summary>In meters, as modelled.</summary>
 	const float BallRadius = 1f;
-	/// <summary>A white cube of the engine, 1.27 m: it takes any color and size.</summary>
-	const string CubeModel = "models/dev/box.vmdl";
-	const float CubeSide = 1.27f;
-	/// <summary>Slope at the foot of the walls: the nose of the Catamount scrapes from 11°.</summary>
-	const float SlopeDegrees = 10f;
+	/// <summary>Made by tools/make_stadium.py, its boxes are what the cars and the ball hit: 84 m by 56 between the walls, the corners cut by 10, goals 15
+	/// wide, 5 high and 5 deep (Red's past x -42, Blue's past x 42), a roof at 14. The foot of the walls climbs 10° over 4 m.</summary>
+	const string StadiumModel = "models/plugins/stadium/stadium.vmdl";
+	const string GlassModel = "models/plugins/stadium/stadium_glass.vmdl";
+	const string BigPadModel = "models/plugins/stadium/boost_big.vmdl";
+	const string SmallPadModel = "models/plugins/stadium/boost_small.vmdl";
+	/// <summary>Where the pads are, in meters: for each, the same at the three other ends of the pitch.</summary>
+	static readonly float[] BigX = new float[] { 32f, 0f };
+	static readonly float[] BigY = new float[] { 18.5f, 21f };
+	static readonly float[] SmallX = new float[] { 12f, 0f, 15f, 20f, 34f };
+	static readonly float[] SmallY = new float[] { 0f, 10f, 11f, 21f, 7f };
+	/// <summary>Seconds a full gauge lasts, what a car starts with, what a small pad adds, seconds before a pad glows again.</summary>
+	const float BoostSeconds = 3f;
+	const float BoostAtStart = 0.35f;
+	const float SmallPad = 0.15f;
+	const float BigBack = 10f;
+	const float SmallBack = 5f;
 	/// <summary>Seconds on its roof or stuck before a car is put back.</summary>
 	const float StuckSeconds = 3f;
 	/// <summary>Places at the kick-off, in meters from the centre: the first to the ball, two on the wings, the keeper.</summary>
@@ -197,7 +220,7 @@ public class CatamountLeague : RustPlugin
 		_data = LoadData<CatamountLeagueData>();
 		foreach ( var team in new string[] { "Red", "Blue" } )
 		{
-			DefineVehicle( new PluginVehicle { Name = $"{CarName} {team}", Base = "Catamount", Skin = "none", Paint = team == "Red" ? "catamount_body=#a01810" : "catamount_body=#1840a0", NoSeats = true, NoStorages = true } );
+			DefineVehicle( new PluginVehicle { Name = $"{CarName} {team}", Base = "Catamount", Skin = "none", Paint = team == "Red" ? "catamount_body=#a01810" : "catamount_body=#1840a0", NoSeats = true, NoStorages = true, Jump = 6f, AirGravityScale = 1f } );
 			WorldVehicles( new PluginWorldVehicle { Vehicle = $"{CarName} {team}", Count = 0 } );   // none along the roads
 		}
 		AddCommand( "ball", OnCommand, "Football in cars", false, "join | leave | corner | top" );
@@ -433,63 +456,17 @@ public class CatamountLeague : RustPlugin
 	Vector3 InWorld( CatamountLeagueMatch m, Vector3 at ) => m.Centre + at * 39.37f;
 	Vector3 OnPitch( CatamountLeagueMatch m, Vector3 world ) => (world - m.Centre) / 39.37f;
 
-	/// <summary>The pitch, all cubes: one face of each shows, the rest is hidden behind it. 84 m by 56 between the walls, 10 m high, corners cut by
-	/// 10 m, goals 15 m wide, 5 high and 5 deep: Red's past x -42, Blue's past x 42. The slopes start 4 m before the walls.</summary>
-	public List<CatamountLeagueBlock> Blocks()
-	{
-		var list = new List<CatamountLeagueBlock>();
-		// the ground in squares: the speed shows. Nearly black: the sun of the game multiplies a flat color by 3, which made lighter greens white
-		for ( var i = 0; i < 6; i++ )
-			for ( var j = 0; j < 3; j++ )
-				list.Add( Cube( (i - 2.5f) * 16.4f, (j - 1f) * 16.4f, 0f, 16.4f, 0f, (i + j) % 2 == 0 ? "#1b300e" : "#0b1906" ) );
-		foreach ( var side in new float[] { -1f, 1f } )
-		{
-			for ( var i = -1; i <= 1; i++ )
-			{
-				list.Add( Cube( i * 21.333f, side * 38.667f, 10f, 21.333f, 0f, i < 0 ? "#b05a50" : i > 0 ? "#5078b0" : "#a8a8a8" ) );
-				list.Add( Slope( i * 21.333f, side * 24f, side * 90f, 21.333f ) );
-			}
-		}
-		foreach ( var end in new float[] { -1f, 1f } )
-		{
-			var wall = end < 0f ? "#b05a50" : "#5078b0";
-			var goal = ColorOf( end < 0f ? "Red" : "Blue" );
-			list.Add( Cube( end * 54.5f, 0f, 5f, 15f, 0f, goal ) );   // its back
-			for ( var i = -1; i <= 1; i++ ) list.Add( Cube( end * 44.5f, i * 5f, 10f, 5f, 0f, goal ) );   // above it
-			foreach ( var side in new float[] { -1f, 1f } )
-			{
-				list.Add( Cube( end * 47.25f, side * 12.75f, 10f, 10.5f, 0f, wall ) );
-				list.Add( Slope( end * 38f, side * 12.75f, end > 0f ? 0f : 180f, 10.5f ) );
-				list.Add( Cube( end * 42f, side * 28f, 10f, 14.142f, 45f, wall ) );
-				list.Add( Slope( end * 34.172f, side * 20.172f, side * (90f - end * 45f), 14.142f ) );
-			}
-		}
-		return list;
-	}
-
-	CatamountLeagueBlock Cube( float x, float y, float top, float side, float yaw, string color )
-	{
-		return new CatamountLeagueBlock { At = new Vector3( x, y, top - side * 0.5f ), Side = side, Yaw = yaw, Color = color };
-	}
-
-	/// <summary>A cube whose top climbs toward <paramref name="yaw"/>, from a line on the ground with its middle at x, y.</summary>
-	CatamountLeagueBlock Slope( float x, float y, float yaw, float side )
-	{
-		var turn = Rotation.From( -SlopeDegrees, yaw, 0f );   // as SpawnProp turns it
-		return new CatamountLeagueBlock { At = new Vector3( x, y, 0f ) + turn.Forward * (side * 0.5f) - turn.Up * (side * 0.5f), Side = side, Yaw = yaw, Pitch = -SlopeDegrees, Color = "#122410" };
-	}
-
 	/// <summary>Over or through the walls, in meters from the centre.</summary>
 	public bool Outside( Vector3 at )
 	{
 		var x = Math.Abs( at.x );
 		var y = Math.Abs( at.y );
-		return y > 28.5f || x > 48f || x + y > 62f || (x > 42.5f && at.z > 6f) || at.z < -1f;
+		return y > 28.5f || x > 48f || x + y > 62f || (x > 42.5f && at.z > 6f) || at.z < -1f || at.z > 14.5f;
 	}
 
 	void Build( CatamountLeagueMatch m )
 	{
-		// the ground, the trees and the buildings of the map are in every room: above the highest of them, the cubes go 21 m down
+		// the ground, the trees and the buildings of the map are in every room: above the highest of them
 		var highest = 0f;
 		for ( var x = -60; x <= 60; x += 15 )
 		{
@@ -501,15 +478,20 @@ public class CatamountLeague : RustPlugin
 			}
 		}
 		m.Centre = Vector3.Up * (highest + 45f * 39.37f);
-		foreach ( var b in Blocks() ) SetPropLook( m.Room.SpawnProp( CubeModel, InWorld( m, b.At ), b.Yaw, true, b.Pitch ), b.Color, b.Side / CubeSide );
+		m.Room.SpawnProp( StadiumModel, m.Centre, 0f, true, 0f );
+		m.Room.SpawnProp( GlassModel, m.Centre, 0f, false, 0f );
+		foreach ( var x in new float[] { -21f, 21f } )
+			foreach ( var y in new float[] { -14f, 14f } ) m.Lights.Add( m.Room.SpawnProp( "", InWorld( m, new Vector3( x, y, 11f ) ), 0f, false, 0f ) );
+		AddPads( m, BigX, BigY, true );
+		AddPads( m, SmallX, SmallY, false );
 		m.RedGoal = GoalZone( m, "red", -45f, "Red" );
 		m.BlueGoal = GoalZone( m, "blue", 45f, "Blue" );
 		var field = m.Room.AddBoxZone( "field", InWorld( m, Vector3.Up * 10f ), 110f, 75f, 25f );
 		field.NoRadiation = true;
 		m.Room.WatchFly = field;
-		m.Room.Cameras.Add( new WatchCamera( InWorld( m, new Vector3( 0f, -36f, 24f ) ), 35f, 90f ) );
-		m.Room.Cameras.Add( new WatchCamera( InWorld( m, new Vector3( -52f, 0f, 16f ) ), 18f, 0f ) );
-		m.Room.Cameras.Add( new WatchCamera( InWorld( m, new Vector3( 52f, 0f, 16f ) ), 18f, 180f ) );
+		m.Room.Cameras.Add( new WatchCamera( InWorld( m, new Vector3( 0f, -26f, 12.5f ) ), 25f, 90f ) );
+		m.Room.Cameras.Add( new WatchCamera( InWorld( m, new Vector3( -40f, 0f, 12.5f ) ), 18f, 0f ) );
+		m.Room.Cameras.Add( new WatchCamera( InWorld( m, new Vector3( 40f, 0f, 12.5f ) ), 18f, 180f ) );
 		m.Red = m.Room.AddTeam( "Red", ColorOf( "Red" ) );
 		m.Blue = m.Room.AddTeam( "Blue", ColorOf( "Blue" ) );
 		m.Ball = m.Room.SpawnBall( BallModel, InWorld( m, Vector3.Up * BallRadius ) );
@@ -524,6 +506,61 @@ public class CatamountLeague : RustPlugin
 		zone.WallStyle = "grid";
 		zone.WallDistance = 40f;
 		return zone;
+	}
+
+	// ------------------------------------------------------------------ the boost
+
+	void AddPads( CatamountLeagueMatch m, float[] xs, float[] ys, bool big )
+	{
+		for ( var i = 0; i < xs.Length; i++ )
+		{
+			foreach ( var sx in new float[] { -1f, 1f } )
+			{
+				foreach ( var sy in new float[] { -1f, 1f } )
+				{
+					if ( (xs[i] == 0f && sx > 0f) || (ys[i] == 0f && sy > 0f) ) continue;   // on an axis: the same one
+					var at = new Vector3( xs[i] * sx, ys[i] * sy, 0f );
+					m.Pads.Add( new CatamountLeaguePad { At = at, Big = big, Prop = m.Room.SpawnProp( big ? BigPadModel : SmallPadModel, InWorld( m, at ), 0f, false, 0f ) } );
+				}
+			}
+		}
+	}
+
+	/// <summary>Ten times a second: a car on a pad takes what it holds.</summary>
+	void WatchPads( CatamountLeagueMatch m )
+	{
+		var now = RealTime.Now;
+		foreach ( var pad in m.Pads )
+		{
+			if ( pad.BackAt > 0f )
+			{
+				if ( now < pad.BackAt ) continue;
+				pad.BackAt = 0f;
+				SetPropLook( pad.Prop, "#ffffff", 1f );
+			}
+			foreach ( var f in All( m ) )
+			{
+				if ( f.Boost >= 1f || f.Car == null || !f.Car.IsValid() || f.At.z > 2f || f.At.WithZ( 0f ).Distance( pad.At ) > (pad.Big ? 3f : 2f) ) continue;
+				f.Boost = pad.Big ? 1f : Math.Min( 1f, f.Boost + SmallPad );
+				pad.BackAt = now + (pad.Big ? BigBack : SmallBack);
+				SetPropLook( pad.Prop, "#ffffff", 0.05f );   // too small to be seen
+				if ( f.P != null ) PlaySound( f.P, pad.Big ? "plugin_power_up" : "plugin_pluck" );
+				break;
+			}
+		}
+	}
+
+	/// <summary>Ten times a second: the gauge empties while the car boosts.</summary>
+	void WatchBoost( CatamountLeaguePlayer f )
+	{
+		if ( f.Car == null || !f.Car.IsValid() ) return;
+		if ( f.Car.Boosting ) f.Boost = Math.Max( 0f, f.Boost - 0.1f / BoostSeconds );
+		f.Car.NoBoost = f.Boost <= 0f;
+		var gauge = (int)MathF.Ceiling( f.Boost * 20f );
+		if ( f.P == null || gauge == f.Gauge ) return;
+		f.Gauge = gauge;
+		SetHud( f.P, "boost", new PluginHudBlock { X = 50, Y = 88, Look = "pill", Icon = "bolt", IconSize = 20, Row = true, Color = gauge == 0 ? "#ff5040" : gauge <= 5 ? "#ffd200" : Accent,
+			Text = gauge == 0 ? "<b>Drive over a pad</b>" : "Boost: <b>Shift</b>", Bar = gauge / 20f, BarCss = "width: 180px" } );
 	}
 
 	// ------------------------------------------------------------------ the ball
@@ -700,6 +737,7 @@ public class CatamountLeague : RustPlugin
 		f.Car = m.Room.SpawnVehicle( $"{CarName} {f.Team}", InWorld( m, f.At ) + Vector3.Up * 40f, yaw, 0 );
 		if ( f.Car != null )
 		{
+			f.Car.NoBoost = f.Boost <= 0f;
 			f.Car.FreeFuel = true;
 			f.Car.Held = m.State == "kickoff";
 		}
@@ -738,9 +776,9 @@ public class CatamountLeague : RustPlugin
 			return;
 		}
 		var at = OnPitch( m, f.Car.WorldPosition );
-		if ( Math.Abs( at.x ) > 50f || Math.Abs( at.y ) > 30f || at.z < -2f || at.z > 14f ) { Place( m, f ); return; }
+		if ( Math.Abs( at.x ) > 50f || Math.Abs( at.y ) > 30f || at.z < -2f || at.z > 14.5f ) { Place( m, f ); return; }
 		f.At = at;
-		var stuck = f.Car.Tipped || (Math.Abs( f.Car.Throttle ) > 0.5f && f.Car.SpeedKmh < 4f);
+		var stuck = (f.Car.Tipped && at.z < 3f) || (Math.Abs( f.Car.Throttle ) > 0.5f && f.Car.SpeedKmh < 4f);
 		if ( !stuck || m.State == "kickoff" ) f.FineAt = now;
 		else if ( now - f.FineAt >= StuckSeconds ) Place( m, f );
 	}
@@ -792,6 +830,7 @@ public class CatamountLeague : RustPlugin
 		foreach ( var f in m.Bots )
 		{
 			if ( f.Team != team || f.Car == null || !f.Car.IsValid() ) continue;
+			f.Car.PilotBoost = false;
 			if ( f == first ) { Attack( m, f, ball, ahead ); continue; }
 			var post = f == keeper ? new Vector3( -35f * ahead, Math.Clamp( ball.y * 0.3f, -6f, 6f ), 0f ) : Inside( ball + new Vector3( -16f * ahead, 10f * wing, 0f ) );
 			if ( f != keeper ) wing = -wing;
@@ -832,6 +871,10 @@ public class CatamountLeague : RustPlugin
 		}
 		if ( deep || way.Dot( to.Normal ) > 0.55f )
 		{
+			f.Car.PilotBoost = m.Skill > 0 && nose > 0.96f && gap > (m.Skill == 1 ? 14f : 8f);
+			// the ball over its hood: up to it, and once more if it is still higher
+			var high = OnPitch( m, m.Ball.WorldPosition ).z;
+			if ( m.Skill > 0 && nose > 0.85f && gap < 7f && high > 2.3f && high < 6f && (f.At.z < 1f || high - f.At.z > 2f) ) f.Car.Jump();
 			f.Car.DriveTo( InWorld( m, ball - way * Math.Min( 4f, gap * 0.25f ) ), InWorld( m, goal ), Paces[m.Skill] );
 			return;
 		}
@@ -858,7 +901,9 @@ public class CatamountLeague : RustPlugin
 			if ( !_matches.Contains( m ) ) continue;
 			foreach ( var f in All( m ) ) if ( f.P == null || !f.P.IsDead ) WatchCar( m, f );
 			if ( _ticks % 2 == 0 && m.State == "play" ) { Lead( m, "Red" ); Lead( m, "Blue" ); }
-			else if ( m.State != "play" ) foreach ( var f in m.Bots ) if ( f.Car != null && f.Car.IsValid() ) f.Car.StopDriving();
+			else if ( m.State != "play" ) foreach ( var f in m.Bots ) if ( f.Car != null && f.Car.IsValid() ) { f.Car.StopDriving(); f.Car.PilotBoost = false; }
+			WatchPads( m );
+			foreach ( var f in All( m ) ) WatchBoost( f );
 			WatchBall( m );
 			if ( _ticks % 10 == 0 ) Second( m );
 		}
@@ -876,6 +921,12 @@ public class CatamountLeague : RustPlugin
 	{
 		foreach ( var f in m.In.Values ) if ( f.P.IsDead ) Respawn( f.P );
 		if ( m.RunEnds > 0f ) WatchRun( m );
+		var night = m.Room.Hour < 7f || m.Room.Hour > 18f;
+		if ( night != m.Lit )
+		{
+			m.Lit = night;
+			foreach ( var light in m.Lights ) SetLight( light, night ? "#fff1d6" : "", 30f, 10f );
+		}
 		if ( m.State == "kickoff" ) CountDown( m );
 		else if ( m.State == "practice" && m.Until > 0f && RealTime.Now >= m.Until ) KickOff( m );
 		else if ( m.State == "goal" && RealTime.Now >= m.Until ) KickOff( m );
@@ -897,10 +948,12 @@ public class CatamountLeague : RustPlugin
 		m.State = "kickoff";
 		m.Count = 5;   // two seconds to be at the wheel, then 3, 2, 1
 		PutBall( m, Vector3.Up * BallRadius );
+		foreach ( var pad in m.Pads ) if ( pad.BackAt > 0f ) pad.BackAt = 1f;   // they all glow again
 		var red = 0;
 		var blue = 0;
 		foreach ( var f in All( m ) )
 		{
+			f.Boost = BoostAtStart;
 			RemoveCar( f );   // all of them first: the places are free
 			f.At = Start( f.Team, f.Team == "Red" ? red : blue );
 			if ( f.Team == "Red" ) red++;
@@ -1103,13 +1156,14 @@ public class CatamountLeague : RustPlugin
 		_data.Names[p.SteamId] = p.DisplayName;
 		SaveData( _data );
 		var team = SizeOf( m, "Red" ) <= SizeOf( m, "Blue" ) ? "Red" : "Blue";
-		var f = new CatamountLeaguePlayer { P = p, Team = team, At = Start( team, SizeOf( m, team ) ) };
+		var f = new CatamountLeaguePlayer { P = p, Team = team, Boost = 1f, At = Start( team, SizeOf( m, team ) ) };
 		m.In[p.SteamId] = f;
 		SideOf( m, team ).Add( p );
 		SetFrozen( p, true );   // nobody walks on the pitch, not even between two cars
 		SetMinimap( p, new PluginMinimap { Meters = 130f, Ground = false, Background = "#24401f", North = false, Cell = false, Vehicles = true, Monuments = false, Beds = false } );
 		SetMapIcon( p, "ball", m.Ball, new PluginMapIcon { Icon = "sports_soccer", Color = "#ffffff", Size = 22f, OnMap = false } );
 		ShowGoal( m, f );
+		SetHud( p, "keys", new PluginHudBlock { X = 0, Y = 50, Look = "card", Color = Accent, Rows = new List<string> { "Boost|Shift", "Jump, twice|Space", "Turn in the air|W A S D", "Handbrake, air roll|Ctrl" } } );
 		Place( m, f );
 		if ( Alone( m ) )
 		{
@@ -1127,6 +1181,8 @@ public class CatamountLeague : RustPlugin
 		RemoveCar( f );   // they get out first: the room then puts them back on foot
 		SetFrozen( p, false );
 		RemoveHud( p, "card" );
+		RemoveHud( p, "boost" );
+		RemoveHud( p, "keys" );
 		_shown.Remove( p.SteamId );
 		RemoveMapIcon( p, "ball" );
 		RemoveMarker( p, "goal" );

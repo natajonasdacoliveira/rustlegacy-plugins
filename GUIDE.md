@@ -789,12 +789,16 @@ disconnect and after a crash.
 - The whole ball in a goal scores. The last player who touched it is announced, an own goal too, then cars and ball go back to their places.
 - First to 5 goals, or the best score when the time is up. After a draw the next goal wins; none in 3 minutes: it stays a draw.
 - A car on its roof or stuck for 3 seconds is put back on its wheels, a car or a ball that leaves the pitch comes back to it.
-- The foot of the walls is sloped, so the ball rolls back to the field.
+- The foot of the walls is sloped, so the ball rolls back to the field, and glass closes the stadium: the ball bounces off it.
+- **Shift** is a rocket, in the air too. Its gauge lasts 3 seconds and fills on the pads that glow: up to the top on the 6 big ones (corners and halfway
+  line), a little on the 16 small ones. They glow again after 10 and 5 seconds.
+- **Space** jumps, and once more in the air. Up there **W S A D** turn the car and **Ctrl** with A or D rolls it; on the ground Ctrl is the handbrake.
+  Normal and Hard bots boost and jump too.
 - Nobody is hurt, the cars take no damage and need no fuel, and nobody gets out: `/ball leave` ends your match. When a side is empty, the other wins.
 - The card shows the score, the clock and the goals, the minimap the cars and the ball. Best scorers, in matches and in the challenge: `/ball top`; goals of private matches do not count there.
 - At the end of a public match, **Y** plays the same one again (`/ball again`).
 
-There is no field to set up: the pitch, 84 m by 56, floats in the sky above the map, for those in the match only. `/ball stop` (admins)
+There is no field to set up: the stadium, a pitch of 84 m by 56 with its stands, floats in the sky above the map, for those in the match only. `/ball stop` (admins)
 ends the match they are in or watch, else all of them.
 
 Settings in `plugins/config/CatamountLeague.json`: matches at the same time, goals, minutes, players on each side, bots, seconds before the kick-off, minutes of golden goal.
@@ -1832,7 +1836,7 @@ not for another plugin's. `public override bool HearsRooms => true;` hears them 
 
 | | |
 | --- | --- |
-| `room.SetHour( 12f, true )`, `room.SetWeather( "storm" )`, `room.ResetSky()` | The room's own time and weather (`"clear"`, `"rain"`, `"storm"`); without them, the island's |
+| `room.SetHour( 12f, true )`, `room.SetWeather( "storm" )`, `room.ResetSky()`, `room.Hour` | The room's own time and weather (`"clear"`, `"rain"`, `"storm"`); without them, the island's. `Hour`: what time it is there, 0 to 24 |
 | `room.SetSky( options )`, `SkyFields()` | Let the creator pick: add `SkyFields()` to your game's `Fields` (time of day, frozen or not), then `SetSky` with the `options` you receive. `SetSky( null )`: the day, frozen |
 | `PlaceField( places, value, vote )`, `PickPlace( options["place"], places )` | Let the creator pick the place: a field with `Random`, your `places` (a `List<string>`) and, if `vote`, `Vote`; `value`: the first choice. `PickPlace` gives the place picked, or one at random |
 | `new PlaceVote( places )`, `ShowVote( player, vote, "/mygame vote" )` | 3 of the places to vote for while a match waits. A click runs `/mygame vote 2`: pass the number to `vote.Cast( player.SteamId, number )`. `vote.Winner( steamIds )`: the place with the most votes of those players, a random one if tied |
@@ -2757,6 +2761,7 @@ var guard = SpawnBot( "Gate Guard", position, yaw: 90f );
 | `Behavior` | `"roam"` (empty too), `"guard"`, `"passive"` or `"fighter"` (below). Any other value: the NPC is not defined |
 | `UseLabel` | The action in the use menu (E) when a player looks at it (`"Trade"`); choosing it calls `OnBotUse( player, bot )` (within reach, while it lives). Empty: none |
 | `HideName` | No name above its head: a sign says who it is |
+| `NoTorch` | Lights neither its torch nor the flashlight of its gun at night: a mannequin |
 | `Pose`, `Holds` | For an NPC that stands there, `"passive"`: `crouch`, `walk`, `run` (on the spot), `aim` or `reload` (soldiers and pilots), `work` or `sleep` (survivors), and the item in its hand. Nobody can search a sleeping one |
 | `Invulnerable` | Loses no health. A guard or a roamer still fights back when hit; a passive one does not react |
 | `HoldFire` | Fights without ever firing: it aims, strafes and takes cover like the others. It still needs a gun in its kit (no ammo needed: its clip stays full, so it never flees for lack of ammo) |
@@ -2860,7 +2865,9 @@ var car = SpawnVehicle( "Rally", position, yaw );
 | `Mass` | kg (Catamount 1500), 100 to 20000 |
 | `Acceleration` | The engine's pull at every speed, its top speed unchanged (Catamount 3.5), 0.1 to 10. The pull grows with the square of `TopSpeed`: a vehicle much slower than the Catamount barely climbs (give it fewer `Gears`, or more pull) |
 | `Gears` | 1 to 8, 0: the base's (Catamount 5). Fewer gears launch harder for the same top speed: one gear pulls three times a five-speed's first gear (the Motorbike: 1 gear, `Acceleration` 3) |
-| `Boost`, `BoostFuel` | While the driver holds Shift with the throttle forward: the engine's pull times `Boost`, 1 (none) to 3 (Catamount 1.5), fading out between 85 % of `TopSpeed` and `TopSpeed`: it launches harder and tops out about 8 % faster, whatever the vehicle (Catamount 88 to 95 km/h), and the fuel burnt at full throttle times `BoostFuel`, 1 to 10 (Catamount 2). Flames and smoke come out of its `Exhausts`. 0: the base's |
+| `Boost`, `BoostFuel` | While the driver holds Shift with the throttle forward: the engine's pull times `Boost`, 1 (none) to 3 (Catamount 1.5), fading out between 85 % of `TopSpeed` and `TopSpeed`: it launches harder and tops out about 8 % faster, whatever the vehicle (Catamount 88 to 95 km/h). Over 1.5 it raises the top speed too, by 20 % at 2 (115 km/h). And the fuel burnt at full throttle times `BoostFuel`, 1 to 10 (Catamount 2). Flames and smoke come out of its `Exhausts`. 0: the base's |
+| `Jump` | Metres per second upwards, 1 to 15 (a car at `AirGravityScale` 1 rises 1.8 m with 6): **Space** makes it jump, once more within 1.5 s in the air, and the handbrake moves to **Ctrl**. In the air, W and S tip the nose, A and D turn it, with Ctrl they roll the car. Its boost is then a rocket: it needs no throttle and pushes along the nose in the air too, so a car flies with its nose up. `Vehicle.Jump()` makes a bot's car jump. 0: the base's (none) |
+| `AirGravityScale` | Gravity in the air, 1 to 5 (Catamount 1.75). 0: the base's |
 | `MaxTurn`, `MinTurn` | Steering angle in degrees at low and at top speed (Catamount 15 and 10), 1 to 60 |
 | `EngineSound` | A sound name of the game (Catamount `"car_engine"`) or an addon's `.sound`, its pitch following the speed; several separated by `;` (idle first, top revs last) are layers crossfaded by the speed (the Rust motorbike's); an unknown name or `"none"` is silent |
 | `StartSound`, `SkidSound`, `ImpactSound` | Sounds of the game played when the driver gets in (Catamount `"car_start"`; a rotor: when its engine starts), while it slides sideways on its drive wheels (`"car_skid"`) and on a crash (`"car_impact"`, also quieter on a knock that does no damage); `"none"`: silent. Empty: the base's |
@@ -3057,7 +3064,7 @@ as s&box does for maps. Packages only bring content: models, materials, sounds, 
 | Helper | Does |
 | --- | --- |
 | `UsePackage( "org.package" )` | Mount a package on the server now (call it in `OnLoaded`), so players get it while they join |
-| `SetLight( placed, "#66ccff", meters, strength )` | Lights a placed object or a prop of your plugin for everyone (1 to 30 m), as bright as a fire; a prop can be brighter with `strength` (up to 20, 1 by default); `""` puts it out (a custom item gets back its own `Light`). Not saved |
+| `SetLight( placed, "#66ccff", meters, strength )` | Lights a placed object or a prop of your plugin for everyone (1 to 30 m), as bright as a fire; a prop can be brighter with `strength` (up to 20, 1 by default; from 10 it is a floodlight, that lights as far as its meters); `""` puts it out (a custom item gets back its own `Light`). Not saved |
 | `SpawnProp( asset, position, yaw, solid, pitch, roll )` | Place an object: `asset` is a model package, a [model of the game](#models-of-the-game) or a `mount://` path (below). It appears on every player's screen as soon as the model is loaded, with a collision if `solid`: the model's own, or a box around it when it has none. `pitch` and `roll` (optional) tilt it, in degrees: `pitch: -15f` raises by 15° the side `yaw` points to. It is removed when the plugins restart and is not saved with the world: keep its positions in your data. Returns its `GameObject` |
 | `RemoveProp( prop )` | Remove an object this plugin placed |
 | `PlaySound( asset, position, meters )` | Play a sound for every player: a sound of the game by its name (below), a sound package, a `.sound` path of the game or a `mount://` `.wav.vsnd` (below). `meters` (optional, 40): how far a sound of the game is heard, up to 4,000 |
@@ -3443,6 +3450,10 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/plugins/outpost/stall.vmdl` | 3.7 × 4.8 × 4.3 m |
 | `models/plugins/outpost/target.vmdl` | 0.1 × 1.6 × 7.3 m |
 | `models/plugins/outpost/wardrobe.vmdl` | 1.1 × 2.0 × 2.2 m |
+| `models/plugins/stadium/boost_big.vmdl` | 3.5 × 3.5 × 2.0 m |
+| `models/plugins/stadium/boost_small.vmdl` | 1.4 × 1.4 × 0.1 m |
+| `models/plugins/stadium/stadium.vmdl` | 107.2 × 80.3 × 26.0 m |
+| `models/plugins/stadium/stadium_glass.vmdl` | 84.0 × 56.0 × 10.8 m |
 
 #### Deployables
 

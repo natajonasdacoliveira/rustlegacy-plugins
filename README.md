@@ -170,7 +170,7 @@ Bots fill the match, so you can play alone.<br>
 <a href="plugins/CatamountLeague.cs"><img src=".github/assets/screenshots/CatamountLeague.jpg" alt="CatamountLeague"></a>
 
 ### ⚽ [CatamountLeague](plugins/CatamountLeague.cs)
-Football in cars, Red against Blue, 1v1 to 4v4: push the ball into the other goal, first to 5. Bots play with and against you; without them, a goal challenge alone in 90 seconds.<br>
+Football in cars, Red against Blue, 1v1 to 4v4, in a glass stadium: jump, boost on the pads, turn in the air and push the ball into the other goal, first to 5. Bots play with and against you; without them, a goal challenge alone in 90 seconds.<br>
 <code>/ball</code> <code>/ball join</code> <code>/ball leave</code> <code>/ball top</code>
 </td>
 <td valign="top">

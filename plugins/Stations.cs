@@ -3,6 +3,8 @@
 // Admins: look at the ground, type /station (or Stations in the plugin menu, P), choose a look, click a plugin. Then its window: the
 // body (pose, clothes, item in hand, turn, size), the sign, an item that floats over it, a halo and a light, all shown in 3D before you save.
 // Whatever a plugin put in the plugin menu can be placed (AddTile), or any other command you write ("info rules").
+// "Walk through" (Body tab) opens it to whoever walks into it, without E: the Gate look is made for that. The Winners board look opens
+// nothing: it shows the five players who won the most matches of the mini-games.
 // The objects to choose from are in the settings: add your own models, from the game or a sbox.game package.
 // It shows Tiles, RunCommand, signs, floating items, glows, posed NPCs and props of the plugin API.
 // Install: copy this file into the server's data folder, plugins/Stations.cs. Settings: plugins/config/Stations.json.
@@ -22,6 +24,12 @@ public class StationsLook
 	public string Item { get; set; } = "";
 	/// <summary>Its heading in the Look tab.</summary>
 	public string Group { get; set; } = "";
+	/// <summary>A second model at the same place, that nobody bumps into, in the station's color: the veil of a gate.</summary>
+	public string Veil { get; set; } = "";
+	/// <summary>Players walk through it instead of pressing E, unless the station says otherwise.</summary>
+	public bool Walk { get; set; }
+	/// <summary>The board of the winners, and nothing else.</summary>
+	public bool Board { get; set; }
 	/// <summary>Degrees added so that its front looks at whoever places it.</summary>
 	public float Turn { get; set; }
 }
@@ -33,8 +41,10 @@ public class StationsConfig
 		new StationsLook { Name = "Merchant", Group = "People", Body = "Pilot" },
 		new StationsLook { Name = "Guard", Group = "People", Body = "Soldier" },
 		new StationsLook { Name = "Survivor", Group = "People", Kit = new Dictionary<string, int> { ["Leather Vest"] = 1, ["Leather Pants"] = 1, ["Leather Boots"] = 1 } },
+		new StationsLook { Name = "Gate", Group = "Gates", Model = "models/plugins/outpost/portal.vmdl", Veil = "models/plugins/outpost/portal_glow.vmdl", Walk = true },
 		new StationsLook { Name = "Sign only", Group = "No body", Body = "None" },
 		new StationsLook { Name = "Floating item", Group = "No body", Body = "None", Item = "M4" },
+		new StationsLook { Name = "Winners board", Group = "No body", Body = "None", Board = true },
 		new StationsLook { Name = "Crate", Group = "Boxes", Model = "models/legacy/woodboxlarge/woodboxlarge.vmdl", Turn = 90f },
 		new StationsLook { Name = "Supply crate", Group = "Boxes", Model = "models/legacy/supplycrate/supplycrate_box.vmdl" },
 		new StationsLook { Name = "Weapon box", Group = "Boxes", Model = "models/legacy/weaponlootbox/weaponlootbox.vmdl" },
@@ -67,6 +77,8 @@ public class StationsPlace
 	public string Command { get; set; } = "";
 	public string Icon { get; set; } = "extension";
 	public bool Map { get; set; }
+	/// <summary>Walking into it runs the command, E does nothing.</summary>
+	public bool Walk { get; set; }
 	public Vector3 Position { get; set; }
 	public float Yaw { get; set; }
 	/// <summary>Its sign: a smaller line, the heading of its plugin in the menu (color Auto), a name of the settings' Colors.</summary>
@@ -103,10 +115,29 @@ public class StationsPlace
 	public float LightMeters { get; set; } = 4f;
 }
 
+public class StationsWinner
+{
+	public string Name { get; set; } = "";
+	public int Wins { get; set; }
+}
+
 public class StationsData
 {
 	public int LastId { get; set; }
 	public List<StationsPlace> Places { get; set; } = new List<StationsPlace>();
+	/// <summary>SteamID → matches won, for the winners board.</summary>
+	public Dictionary<string, StationsWinner> Winners { get; set; } = new Dictionary<string, StationsWinner>();
+	/// <summary>Settings written by an older version got the Gate and the Winners board: one that is taken out of them stays out.</summary>
+	public bool Looks2 { get; set; }
+}
+
+/// <summary>Which stations may take a player who walks into them.</summary>
+public class StationsWalker
+{
+	/// <summary>RealTime from which the place the host reads for them is sure.</summary>
+	public float Sure { get; set; }
+	/// <summary>Stations they were seen out of since these last took them.</summary>
+	public List<int> Open { get; set; } = new List<int>();
 }
 
 /// <summary>What an admin is changing, not saved yet, and the tab they are on.</summary>
@@ -120,6 +151,8 @@ public class StationsDraft
 public class Stations : RustPlugin
 {
 	const string Accent = "#ccff00";
+	const string BoardTitle = "Most wins";
+	const float M = 39.37f;
 
 	public override string Description => "People and objects that open the other plugins: walk up, press E. /station places them (admins)";
 
@@ -127,20 +160,46 @@ public class Stations : RustPlugin
 	StationsData _data;
 	readonly Dictionary<int, HostileBot> _people = new Dictionary<int, HostileBot>();
 	readonly Dictionary<int, GameObject> _props = new Dictionary<int, GameObject>();
+	readonly Dictionary<int, GameObject> _veils = new Dictionary<int, GameObject>();
+	readonly Dictionary<int, PluginZone> _zones = new Dictionary<int, PluginZone>();
+	readonly Dictionary<string, StationsWalker> _walkers = new Dictionary<string, StationsWalker>();
 	readonly Dictionary<string, StationsDraft> _drafts = new Dictionary<string, StationsDraft>();
 
 	public override void OnLoaded()
 	{
 		_config = LoadConfig<StationsConfig>();
 		_data = LoadData<StationsData>();
+		if ( !_data.Looks2 )
+		{
+			var added = false;
+			foreach ( var look in new StationsConfig().Looks )
+			{
+				if ( (!look.Walk && !look.Board) || LookOf( look.Name ) != null ) continue;
+				_config.Looks.Add( look );
+				added = true;
+			}
+			if ( added ) SaveConfig( _config );
+			_data.Looks2 = true;
+			SaveData( _data );
+		}
 		AddCommand( "station", OnCommand, "Place people and objects that open the plugins", true, "" );
 		AddTile( new PluginTile { Label = "Stations", Command = "/station", Icon = "add_location", AdminOnly = true, Description = "Place people and objects that open the plugins" } );
 		foreach ( var place in _data.Places ) Build( place );
 		foreach ( var p in Players ) Show( p );
+		Every( 1f, Watch );
 	}
 
-	public override void OnPlayerConnected( RustPlayer player ) => Show( player );
-	public override void OnPlayerDisconnected( RustPlayer player ) { _drafts.Remove( player.SteamId ); }
+	public override void OnPlayerConnected( RustPlayer player )
+	{
+		_walkers.Remove( player.SteamId );
+		Show( player );
+	}
+	public override void OnPlayerRespawned( RustPlayer player ) { _walkers.Remove( player.SteamId ); }
+	public override void OnPlayerDisconnected( RustPlayer player )
+	{
+		_drafts.Remove( player.SteamId );
+		_walkers.Remove( player.SteamId );
+	}
 
 	StationsLook LookOf( string name )
 	{
@@ -156,7 +215,7 @@ public class Stations : RustPlugin
 
 	PluginSign SignOf( StationsPlace place, StationsLook look ) => new PluginSign
 	{
-		Text = place.Text, Note = place.Note, Icon = place.Icon, Color = ColorOf( place ), Style = place.Style == "Text" ? "text" : "plate",
+		Text = look.Board ? BoardTitle : place.Text, Note = place.Note, Icon = place.Icon, Color = ColorOf( place ), Style = place.Style == "Text" ? "text" : "plate",
 		Place = place.Side == "Front" && (look.Body != "None" || SignAlone( place, look )) ? "front" : "above", Person = IsPerson( look ), Yaw = place.Around - look.Turn,
 		Raise = place.Raise / 100f + (SignAlone( place, look ) ? 1.3f : place.Side == "Front" || ItemOf( place, look ) != null ? 0f : Lower( place, look )), Right = place.Right / 100f,
 		Forward = place.Forward / 100f + (place.Side == "Front" && Lower( place, look ) != 0f ? 0.3f : 0f), Opacity = place.Opacity / 100f, Glow = place.Glow / 100f,
@@ -216,21 +275,34 @@ public class Stations : RustPlugin
 		GameObject prop = null;
 		if ( IsPerson( look ) )
 		{
-			DefineBot( new PluginBot { Name = look.Name, Base = look.Body, Kit = KitOf( place, look ), Pose = PoseOf( place ), Holds = place.Holds, Behavior = "passive", Invulnerable = true, HideName = true, UseLabel = "Open" } );
+			DefineBot( new PluginBot { Name = look.Name, Base = look.Body, Kit = KitOf( place, look ), Pose = PoseOf( place ), Holds = place.Holds, Behavior = "passive", Invulnerable = true, HideName = true, UseLabel = place.Walk ? "" : "Open" } );
 			var person = SpawnBot( look.Name, place.Position, place.Yaw );
 			if ( person == null ) return;
 			_people[place.Id] = person;
 			prop = SpawnSign( place.Position, SignOf( place, look ), place.Yaw );
 		}
+		else if ( look.Board ) prop = SpawnBoard( place.Position + Vector3.Up * (1f + place.Raise / 100f) * M, place.Yaw, WinnersOf( place ) );
 		else
 		{
 			prop = look.Model == "" ? SpawnSign( place.Position, null, place.Yaw ) : SpawnProp( look.Model, place.Position, place.Yaw + look.Turn );
 			if ( prop == null ) return;
 			if ( look.Model != "" ) SetPropLook( prop, "#ffffff", place.Scale / 100f );
-			SetPropUse( prop, "Open" );
+			if ( !place.Walk ) SetPropUse( prop, "Open" );
 			SetPropSign( prop, SignOf( place, look ) );
 		}
 		_props[place.Id] = prop;
+		if ( look.Veil != "" )
+		{
+			_veils[place.Id] = SpawnProp( look.Veil, place.Position, place.Yaw + look.Turn, false );
+			SetPropLook( _veils[place.Id], ColorOf( place ), place.Scale / 100f );
+		}
+		if ( place.Walk && !look.Board )
+		{
+			var size = look.Model == "" ? 1f : place.Scale / 100f;
+			// a gate: its opening, 4 m wide and 4.2 m high, and 1 m on each side of the veil. The rest is solid: 1.5 m around it
+			_zones[place.Id] = look.Veil != "" ? AddBoxZone( $"walk{place.Id}", place.Position + Vector3.Up * 1.6f * size * M, 2f, 4f * size, 2.6f * size, place.Yaw + look.Turn )
+				: AddZone( $"walk{place.Id}", place.Position, 1.5f * Math.Max( 1f, size ), 2.5f );
+		}
 		SetPropItem( prop, ItemOf( place, look ) );
 		var light = GlowColor( place, place.Light );
 		if ( light != "" ) SetLight( prop, light, place.LightMeters );
@@ -241,8 +313,13 @@ public class Stations : RustPlugin
 		foreach ( var p in Players ) { RemoveMapIcon( p, $"station{place.Id}" ); RemoveGlow( p, $"station{place.Id}" ); }
 		if ( _people.ContainsKey( place.Id ) ) RemoveBot( _people[place.Id] );
 		if ( _props.ContainsKey( place.Id ) ) RemoveProp( _props[place.Id] );
+		if ( _veils.ContainsKey( place.Id ) ) RemoveProp( _veils[place.Id] );
+		RemoveZone( $"walk{place.Id}" );
 		_people.Remove( place.Id );
 		_props.Remove( place.Id );
+		_veils.Remove( place.Id );
+		_zones.Remove( place.Id );
+		foreach ( var walker in _walkers.Values ) walker.Open.Remove( place.Id );   // moved onto someone, it does not take them
 	}
 
 	/// <summary>Each player has their own map and halos.</summary>
@@ -278,6 +355,82 @@ public class Stations : RustPlugin
 	void Open( RustPlayer p, StationsPlace place )
 	{
 		if ( !RunCommand( p, place.Command ) ) Notify( p, "Closed for now" );   // its plugin is off
+	}
+
+	bool IsAway( RustPlayer p ) => p.IsDead || p.Watching || RoomOf( p ) != null || Playing( p ) != "";
+
+	/// <summary>A mini-game gives a player back where they stood, perhaps inside the gate that sent them there: a station takes again only who was seen
+	/// out of it since, alive and on the island. So neither who arrives, respawns or is brought inside it.</summary>
+	public override void OnZoneEnter( RustPlayer player, PluginZone zone )
+	{
+		if ( IsAway( player ) || player.IsFlying || player.Seated || !_walkers.ContainsKey( player.SteamId ) ) return;
+		foreach ( var place in _data.Places )
+			if ( _zones.ContainsKey( place.Id ) && _zones[place.Id] == zone && _walkers[player.SteamId].Open.Remove( place.Id ) ) { Open( player, place ); return; }
+	}
+
+	void Watch()
+	{
+		if ( _zones.Count == 0 ) return;
+		foreach ( var p in Players )
+		{
+			if ( !_walkers.ContainsKey( p.SteamId ) ) _walkers[p.SteamId] = new StationsWalker { Sure = RealTime.Now + 3f };
+			var walker = _walkers[p.SteamId];
+			if ( IsAway( p ) )
+			{
+				// their own machine does the move back: until then the host still reads where they were in the game, which looks like out of the gate
+				walker.Sure = RealTime.Now + 3f;
+				walker.Open.Clear();
+			}
+			if ( RealTime.Now < walker.Sure ) continue;
+			foreach ( var zone in _zones ) if ( !walker.Open.Contains( zone.Key ) && !zone.Value.Contains( p.WorldPosition ) ) walker.Open.Add( zone.Key );
+		}
+	}
+
+	// ------------------------------------------------------------------ the winners board
+
+	PluginBoard WinnersOf( StationsPlace place )
+	{
+		var left = new List<StationsWinner>( _data.Winners.Values );
+		var rows = new List<string>();
+		while ( rows.Count < 5 && left.Count > 0 )
+		{
+			var best = left[0];
+			foreach ( var w in left ) if ( w.Wins > best.Wins ) best = w;
+			left.Remove( best );
+			rows.Add( $"{rows.Count + 1}. {best.Name} | {best.Wins}" );
+		}
+		if ( rows.Count == 0 ) rows.Add( Lang.Msg( "Could be you" ) );
+		// the title takes two lines, and the edges one and a half
+		return new PluginBoard { Title = BoardTitle, Icon = "emoji_events", Color = ColorOf( place ), Size = place.Letters, Width = place.Letters * 0.2f, Height = place.Letters * 0.093f,
+			Columns = new List<PluginBoardColumn> { new PluginBoardColumn { Rows = rows } } };
+	}
+
+	public override void OnMatchOver( string game, string id, Dictionary<string, int> scores )
+	{
+		var best = "";
+		var even = false;
+		foreach ( var score in scores )
+		{
+			if ( best != "" && score.Value < scores[best] ) continue;
+			even = best != "" && score.Value == scores[best];
+			best = score.Key;
+		}
+		if ( scores.Count < 2 || even ) return;
+		// bots are not in the scores: the best of who lost to them did not win, and these games give their real winner a score of their own. The horde always wins
+		var top = scores[best];
+		if ( game == "horde" || ((game == "br" || game == "lava") && top != 0) || (game == "race" && top != -1) || (game == "arena" && top != int.MaxValue) ) return;
+		var p = FindPlayer( best );
+		var match = p == null ? null : MatchIn( game, p );
+		if ( p == null || (match != null && match.Private) ) return;   // two friends in private would climb as they please
+		if ( !_data.Winners.ContainsKey( best ) ) _data.Winners[best] = new StationsWinner();
+		_data.Winners[best].Name = p.DisplayName.Replace( "|", "" );   // it cuts the cells of a board
+		_data.Winners[best].Wins++;
+		SaveData( _data );
+		foreach ( var place in _data.Places )
+		{
+			var look = LookOf( place.Look );
+			if ( look != null && look.Board && _props.ContainsKey( place.Id ) ) SetBoard( _props[place.Id], WinnersOf( place ) );
+		}
 	}
 
 	// ------------------------------------------------------------------ admins
@@ -343,11 +496,11 @@ public class Stations : RustPlugin
 	{
 		if ( command.Trim() == "" ) { Notify( p, "Write the command" ); return; }
 		var look = _data.Places.Count > 0 ? LookOf( _data.Places[_data.Places.Count - 1].Look ) : null;
-		if ( look == null ) look = _config.Looks[0];
+		if ( look == null || look.Board ) look = _config.Looks[0];
 		var aim = Ground( p );
 		if ( aim == null ) return;
 		_data.LastId++;
-		var place = new StationsPlace { Id = _data.LastId, Look = look.Name, Text = label.Trim(), Command = "/" + command.Trim().TrimStart( '/' ), Icon = icon, Category = category,
+		var place = new StationsPlace { Id = _data.LastId, Look = look.Name, Text = label.Trim(), Command = "/" + command.Trim().TrimStart( '/' ), Icon = icon, Category = category, Walk = look.Walk,
 			Position = aim.Point, Yaw = p.Controller.EyeAngles.yaw + 180f };
 		_data.Places.Add( place );
 		SaveData( _data );
@@ -373,7 +526,7 @@ public class Stations : RustPlugin
 
 	static void Copy( StationsPlace a, StationsPlace b )
 	{
-		b.Id = a.Id; b.Look = a.Look; b.Text = a.Text; b.Command = a.Command; b.Icon = a.Icon; b.Map = a.Map; b.Position = a.Position; b.Yaw = a.Yaw; b.Note = a.Note; b.Category = a.Category;
+		b.Id = a.Id; b.Look = a.Look; b.Text = a.Text; b.Command = a.Command; b.Icon = a.Icon; b.Map = a.Map; b.Walk = a.Walk; b.Position = a.Position; b.Yaw = a.Yaw; b.Note = a.Note; b.Category = a.Category;
 		b.Pose = a.Pose; b.Wears = a.Wears; b.Holds = a.Holds; b.Scale = a.Scale;
 		b.Item = a.Item; b.ItemStyle = a.ItemStyle; b.ItemSize = a.ItemSize; b.ItemRaise = a.ItemRaise; b.ItemForward = a.ItemForward; b.ItemSpeed = a.ItemSpeed;
 		Style( a, b );
@@ -412,7 +565,7 @@ public class Stations : RustPlugin
 	{
 		var place = draft.Place;
 		var look = LookOf( place.Look );
-		var menu = new PluginMenu { Title = "Stations", Icon = "add_location", Color = Accent, KeepOpen = true, Text = $"<b>{place.Text}</b> opens {place.Command}." };
+		var menu = new PluginMenu { Title = "Stations", Icon = "add_location", Color = Accent, KeepOpen = true, Text = look != null && look.Board ? "The five players who won the most matches of the mini-games. Nothing to press." : $"<b>{place.Text}</b> opens {place.Command}." };
 		menu.Tabs.Add( new PluginMenuButton { Label = $"Placed ({_data.Places.Count})", Icon = "list", Command = "/station list" } );
 		menu.Tabs.Add( new PluginMenuButton { Label = "Look", Icon = "view_in_ar", Command = "/station tab look", Selected = draft.Tab == "look" } );
 		menu.Tabs.Add( new PluginMenuButton { Label = "Body", Icon = "accessibility", Command = "/station tab body", Selected = draft.Tab == "body" } );
@@ -461,7 +614,7 @@ public class Stations : RustPlugin
 		}
 		else if ( draft.Tab == "body" )
 		{
-			menu.Changed = "/station try body {pose} {wears} {holds} {turn} {scale} {map}";
+			menu.Changed = "/station try body {pose} {wears} {holds} {turn} {scale} {map} {walk}";
 			var kind = KindOf( look );
 			if ( look != null && IsPerson( look ) )
 			{
@@ -480,6 +633,7 @@ public class Stations : RustPlugin
 			AddSlider( menu, "turn", "Turn", "Degrees", 0f, 355f, 5f, MathF.Round( (place.Yaw % 360f + 360f) % 360f / 5f ) * 5f % 360f );
 			if ( kind == "object" ) AddSlider( menu, "scale", "Size", "Percent", 25f, 300f, 5f, place.Scale );
 			menu.Fields.Add( new PluginMenuField { Id = "map", Label = "On the map", Type = "toggle", Value = place.Map ? "1" : "0" } );
+			if ( look != null && !look.Board ) menu.Fields.Add( new PluginMenuField { Id = "walk", Label = "Walk through", Hint = "Opens to whoever walks into it, no E", Type = "toggle", Value = place.Walk ? "1" : "0" } );
 		}
 		else
 		{
@@ -541,12 +695,16 @@ public class Stations : RustPlugin
 		{
 			var name = a.Length > 2 ? a[2] : "";
 			var chosen = LookOf( name );
-			if ( chosen != null ) place.Look = chosen.Name;
+			if ( chosen != null && chosen.Name != place.Look )
+			{
+				place.Look = chosen.Name;
+				place.Walk = chosen.Walk;
+			}
 			var kind = KindOf( LookOf( place.Look ) );
 			if ( !Poses( kind ).Contains( place.Pose ) ) place.Pose = "Idle";
 			if ( kind != "survivor" ) place.Wears = "Default";
 		}
-		else if ( a[1] == "body" && a.Length == 8 )
+		else if ( a[1] == "body" && a.Length == 9 )
 		{
 			// a field this kind of body does not have comes as its own name, "{pose}"
 			if ( !a[2].StartsWith( "{" ) ) place.Pose = a[2];
@@ -555,6 +713,7 @@ public class Stations : RustPlugin
 			if ( !a[6].StartsWith( "{" ) ) place.Scale = Number( a[6], 25f, 300f );
 			place.Yaw = Number( a[5], 0f, 355f );
 			place.Map = a[7] == "1";
+			if ( !a[8].StartsWith( "{" ) ) place.Walk = a[8] == "1";
 		}
 		var look = LookOf( place.Look );
 		if ( look != null ) UpdatePreview( p, PreviewOf( place, look ) );

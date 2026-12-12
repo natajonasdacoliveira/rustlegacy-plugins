@@ -5,7 +5,7 @@
 <br>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-d0452c)](LICENSE)
-[![Plugins](https://img.shields.io/badge/plugins-65-f2eade?labelColor=1b1b1b)](#-the-plugins)
+[![Plugins](https://img.shields.io/badge/plugins-66-f2eade?labelColor=1b1b1b)](#-the-plugins)
 ![C#](https://img.shields.io/badge/C%23-one_file_each-512BD4?logo=dotnet&logoColor=white)
 [![Discord](https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/4ASt3cURrD)
 [![Play on s&box](https://img.shields.io/badge/play-s%26box-f2eade?logo=steam&logoColor=white&labelColor=1b1b1b)](https://sbox.game/redfive/rustlegacy)
@@ -43,7 +43,7 @@ button at the top left of the inventory screen, with **Server plugin key 1 to 4*
 
 ### 🎮 Mini-games
 
-Your own inventory, health and place are put aside and given back. King of the Hill alone is played with your own things.
+Your own inventory, health and place are put aside and given back. King of the Hill and Parkour are played with your own things.
 
 <table>
 <tr>
@@ -180,6 +180,15 @@ Football in cars, Red against Blue, 1v1 to 4v4: push the ball into the other goa
 An evening of mini-games: the party votes for each round, plays it together and scores a point for each player beaten. The
 final ranking after the last round.<br>
 <code>/party</code> <code>/party join</code> <code>/party start</code> <code>/party leave</code>
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🧗 [Parkour](plugins/Parkour.cs)
+Jump courses against the clock. An admin draws them by walking: a start, up to 40 checkpoints, a finish. Fall, and go back to your
+last checkpoint; the five best times are on a board at the start.<br>
+<code>/parkour</code> <code>/parkour back</code> · <code>/parkour new</code> <code>/parkour point</code> <code>/parkour finish</code> (admins)
 </td>
 </tr>
 </table>
@@ -607,7 +616,8 @@ A countdown to the next wipe under the compass on the last day, and warnings up 
 <a href="plugins/Stations.cs"><img src=".github/assets/screenshots/Stations.jpg" alt="Stations"></a>
 
 ### 📍 [Stations](plugins/Stations.cs)
-A merchant who opens the shop, a crate for the cases, a guard at the arena: admins place them, players press E.<br>
+A merchant who opens the shop, a crate for the cases, a gate to walk through for a mini-game: admins place them, players press E or
+walk in. A board shows who won the most matches.<br>
 <code>/station</code>
 </td>
 <td valign="top">

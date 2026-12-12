@@ -115,7 +115,7 @@ Each player can change these keys in the s&box key bindings. The chat commands b
 
 | | Plugins |
 | --- | --- |
-| **Mini-games** | [Arena](#arena), [Duel](#duel), [CaptureTheFlag](#capturetheflag), [BattleRoyale](#battleroyale), [Horde](#horde), [PropHunt](#prophunt), [Race](#race), [KingOfTheHill](#kingofthehill), [FloorIsLava](#floorislava), [Infection](#infection), [AnimalHunt](#animalhunt), [RaidTraining](#raidtraining), [TTT](#ttt), [Murder](#murder), [CatamountLeague](#catamountleague), [Party](#party) |
+| **Mini-games** | [Arena](#arena), [Duel](#duel), [CaptureTheFlag](#capturetheflag), [BattleRoyale](#battleroyale), [Horde](#horde), [PropHunt](#prophunt), [Race](#race), [KingOfTheHill](#kingofthehill), [FloorIsLava](#floorislava), [Infection](#infection), [AnimalHunt](#animalhunt), [RaidTraining](#raidtraining), [TTT](#ttt), [Murder](#murder), [CatamountLeague](#catamountleague), [Party](#party), [Parkour](#parkour) |
 | **Money and rewards** | [Economy](#economy), [Casino](#casino), [Cases](#cases), [Quests](#quests), [Levels](#levels), [Bounty](#bounty), [ChatGames](#chatgames), [Kits](#kits), [Recycler](#recycler), [Outpost](#outpost) |
 | **PvP and raids** | [KillFeed](#killfeed), [Karma](#karma), [RaidBlock](#raidblock), [WipeBlock](#wipeblock), [SafeZones](#safezones) |
 | **Bases and community** | [Clans](#clans), [Home](#home), [Backpack](#backpack), [AutoDoors](#autodoors), [BaseLights](#baselights), [Teleporter](#teleporter), [Remover](#remover), [Votes](#votes), [AutoSplitter](#autosplitter), [Spray](#spray) |
@@ -406,6 +406,21 @@ it; without it they are M4s.
 [NoGrass.cs](https://rustlegacy.io/plugins/NoGrass.cs): no grass on the island, for anyone, whatever their own graphics
 options, so nobody hides in it. Trees and bushes stay. Remove the file and the grass comes back. It is the server setting
 `rl_grass`, changed with `SetSetting`.
+
+### Parkour
+
+[Parkour.cs](https://rustlegacy.io/plugins/Parkour.cs): jump courses against the clock. Players stand on the start and touch the checkpoints
+in order; `/parkour back` returns them to the last one while the clock runs. The five best times are on a board at the start.
+
+An admin draws a course by walking it:
+
+| Command | Does |
+| --- | --- |
+| `/parkour new <name>` | Its start, where you stand, looking where the course goes |
+| `/parkour point` | A checkpoint, 40 at most |
+| `/parkour finish` | The last point: the course is open |
+| `/parkour undo` | Takes the last point away |
+| `/parkour reset <name>`, `/parkour delete <name>` | Clears its times, deletes it |
 
 ### KingOfTheHill
 
@@ -1320,8 +1335,8 @@ It stands in 3D on the right of the window and follows every change; nothing cha
 
 | Tab | What it changes |
 | --- | --- |
-| **Look** | What stands there, with a picture of each: a person, a box, furniture, decor, or no body at all: **Sign only** or **Floating item** |
-| **Body** | A person has a pose (idle, crouch, walk, run; aim and reload for soldiers, work and sleep for survivors), something in hand or nothing, and a survivor's clothes. An object has a size. Also where it faces, and whether it is on the map |
+| **Look** | What stands there, with a picture of each: a person, a box, furniture, decor, or no body at all: **Sign only** or **Floating item**. **Gate** is walked through, **Winners board** shows the five players who won the most matches |
+| **Body** | A person has a pose (idle, crouch, walk, run; aim and reload for soldiers, work and sleep for survivors), something in hand or nothing, and a survivor's clothes. An object has a size. Also where it faces, and whether it is on the map. **Walk through** opens it to whoever walks in, without **E** |
 | **Sign** | Its name, a small line under it, its color (**Auto**: amber for money, red for fights, lime for games, white for the rest), a dark **plate** or the **text** alone, **above** the station or on its **front** (people carry it at their legs), the height of the letters, its place in every direction, the opacity of the plate and a halo |
 | **Item** | An item that floats over it: the real one, turning or still, or its icon. Its size, its place and its speed |
 | **Light** | A halo round the person or the object, seen within 40 m, and a colored light |
@@ -1331,7 +1346,7 @@ It stands in 3D on the right of the window and follows every change; nothing cha
 **E** runs the command as the player who pressed it, with their rights. When its plugin is off, the station says "Closed for
 now". Stations stay after a restart.
 
-The 23 looks are in `plugins/config/Stations.json`. Add your own there, with a model of the game or of a sbox.game package, and
+The 25 looks are in `plugins/config/Stations.json`. Add your own there, with a model of the game or of a sbox.game package, and
 the heading it goes under (`Group`); its picture draws itself. Without a model and with `"Body": "None"`, `Item` is what floats there.
 `Colors` holds the colors to choose from.
 
@@ -1600,6 +1615,7 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `SetGhost( player, on )` | A pale, see-through body that nothing hurts and bots ignore: the wait before a fight. What they hold is up to you. Over when they change room and when the plugins restart |
 | `HoldSlot( player, 1 )` | They take slot 1 to 6 of their belt in hand: a kit given with the gun already out. 0: hands empty |
 | `ChangeHeld( player, "legendary_golden_m4" )` | What they hold becomes this custom item, or plain again with its base's name (`"M4"`): its wear, rounds, uses and accessories stay. `false` if it is not made from what they hold: a skin, an upgrade |
+| `SetSkins( player, new List<string> { "legendary_golden_m4" } )` | Only the look: every M4 they hold is drawn as this custom item, for them and for everyone, even in another plugin's mini-game. The item stays a plain M4 (name, numbers, `CountItem`, belt icon), and a custom item keeps its own look. One look per game item; the list replaces the last one, `null` takes them all off. Forgotten when they leave or the plugins restart: give it again in `OnLoaded` and `OnPlayerConnected` |
 | `FitMod( player, "Holo sight" )` | Put an attachment (`Holo sight`, `Laser Sight`, `Silencer`, `Flashlight Mod`) on every gun a player carries: a kill streak |
 | `ClearArrows( player )` | Take out the arrows stuck in a player, lost: the end of a round. Going in and out of a game that puts their things aside already does it |
 | `SetMovement( player, speed, jump, gravity )` | Multiply a player's speed, jump height and gravity (each 1 by default, 0.1 to 5): a low-gravity arena, a runner class. The server's movement check follows. Back to 1 when the plugins restart |
@@ -1702,6 +1718,7 @@ public override void OnZoneEnter( RustPlayer player, PluginZone zone )
 | `Shrink( radius, seconds )` | A round zone closes to `radius` meters, evenly, in that time (or opens) |
 | `Solid` | `"in"`: who is inside stays in. `"out"`: who is outside stays out. `"both"`. Empty (the default): everyone walks through. Only a `Teleport` or a respawn changes side. A driver who crosses is put back on foot. The wall has no top, and bullets go through it. Admins who fly cross it |
 | `NoRadiation` | `true`: no radiation reaches the players inside (a fight in a rad town) |
+| `NoCold` | `true`: nobody inside is cold, at night or in the snow |
 | `NoDamage` | `true`: nobody in it is hurt by a player, a bot or an animal, nor hurts anybody, sleeping players included, and what is built or parked in it takes no damage. Falls, hunger and cold still hurt. A plugin's `CanTakeDamage` or `CanDamageBuilding` that answers goes first |
 | `NoBuild`, `NoMobs` | `true`: only admins build in it; no animal, zombie or mutant appears in it |
 | `Allow( player, true )` | Let one player walk through the solid wall, or not any more (`false`) |
@@ -1794,6 +1811,7 @@ not for another plugin's. `public override bool HearsRooms => true;` hears them 
 | `room.Dress( center, meters, scenes, props )` | Fills a place with small scenes of objects, their back to the walls, outdoors and in the buildings, up to that many objects (200). One scene: `"pallet 1.2 0; barrelred 0.8 0.4 30 0.19"`, for each object its model, meters from the wall, meters along it, degrees, and height on the one before it. Returns the props |
 | `room.SetSea( 12f, 20f, lava: false )`, `room.ResetSea()`, `room.SeaLevel` | The room's own sea: it goes to 12 meters above the island's, evenly, in 20 seconds (0: at once) from where it is now, and its players see it move. Less than 0 dries the shore. Contact kills there too: players, animals and NPCs; cars stall, and nothing appears under it, `FreeSpot` included. `lava: true`: molten lava instead of water, that burns to death (death cause `Lava` instead of `Sea`). `SeaLevel`: its height now. The height of a place in meters: `position.z / 39.37f` |
 | `room.SetGrass( false )` | No grass for anyone in the room, whatever their own options; `true`: everyone sees it; `null`: their option |
+| `room.SetVoiceDistance( 20f )` | How far voices carry in the room, in meters (0 to 200), fading evenly; `0`: no voice chat there, `null`: the server's `rl_voice_distance`. For the whole server: `SetSetting( "rl_voice_distance", 20f )`. Watchers hear each other at any distance. Not saved: call it again after `OpenSavedRoom` |
 | `room.NoWear = true` | Nothing its players carry wears out |
 | `room.EndlessAmmo = true` | Reloading and shooting arrows take nothing from the inventory. A player still needs at least one round of the right kind |
 | `room.Building = true` | Players build and place things in it, with the island's rules. Otherwise only explosives can be placed |
@@ -3006,7 +3024,7 @@ as s&box does for maps. Packages only bring content: models, materials, sounds, 
 | Helper | Does |
 | --- | --- |
 | `UsePackage( "org.package" )` | Mount a package on the server now (call it in `OnLoaded`), so players get it while they join |
-| `SetLight( placed, "#66ccff", meters )` | Lights a placed object or a prop of your plugin for everyone (1 to 30 m), as bright as a fire; `""` puts it out (a custom item gets back its own `Light`). Not saved |
+| `SetLight( placed, "#66ccff", meters, strength )` | Lights a placed object or a prop of your plugin for everyone (1 to 30 m), as bright as a fire; a prop can be brighter with `strength` (up to 20, 1 by default); `""` puts it out (a custom item gets back its own `Light`). Not saved |
 | `SpawnProp( asset, position, yaw, solid, pitch, roll )` | Place an object: `asset` is a model package, a [model of the game](#models-of-the-game) or a `mount://` path (below). It appears on every player's screen as soon as the model is loaded, with a collision if `solid`: the model's own, or a box around it when it has none. `pitch` and `roll` (optional) tilt it, in degrees: `pitch: -15f` raises by 15° the side `yaw` points to. It is removed when the plugins restart and is not saved with the world: keep its positions in your data. Returns its `GameObject` |
 | `RemoveProp( prop )` | Remove an object this plugin placed |
 | `PlaySound( asset, position, meters )` | Play a sound for every player: a sound of the game by its name (below), a sound package, a `.sound` path of the game or a `mount://` `.wav.vsnd` (below). `meters` (optional, 40): how far a sound of the game is heard, up to 4,000 |
@@ -3376,6 +3394,8 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/plugins/outpost/balcony.vmdl` | 19.1 × 9.0 × 9.4 m |
 | `models/plugins/outpost/counter.vmdl` | 1.1 × 4.7 × 4.7 m |
 | `models/plugins/outpost/deck.vmdl` | 59.8 × 59.8 × 10.2 m |
+| `models/plugins/outpost/lamp.vmdl` | 1.1 × 0.4 × 3.5 m |
+| `models/plugins/outpost/lamp_lit.vmdl` | 0.2 × 0.2 × 0.4 m |
 | `models/plugins/outpost/podium.vmdl` | 3.0 × 7.4 × 5.0 m |
 | `models/plugins/outpost/portal.vmdl` | 2.1 × 5.8 × 6.1 m |
 | `models/plugins/outpost/portal_glow.vmdl` | 0.0 × 4.0 × 4.2 m |

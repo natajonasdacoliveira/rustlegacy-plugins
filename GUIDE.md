@@ -446,7 +446,7 @@ Hatchet or Rock) and, with [Economy](#economy), a stake each puts in. The other 
 Both are taken to the duel spot with full health, frozen for 5 seconds, then have 90 seconds, the last 10 announced. Time up: the most health
 wins; a draw gives the stakes back. The last hit ends the duel without a death: no bag, no kill for the other plugins.
 Both go back where they were with their own inventory, health and hunger, also after a disconnect or a restart.
-Leaving during the fight loses it. On open ground, wooden barricades (`Barricades`, 7) give cover. Back home, **Y** asks for a rematch.
+Leaving during the fight loses it. They start `Distance` (40) meters apart, face to face, each behind three wooden barricades; more of them (`Cover`, 18) stand across the field, none on an admin's spot. Back home, **Y** asks for a rematch.
 
 Each duel has its own [room](#rooms): the island never sees or touches it, and several run at once on the same spot. The other plugins'
 commands are refused during a duel. No duel within 30 seconds of a fight with a player, during a raid block, in another mini-game or in a vehicle. The same two players count for the
@@ -708,7 +708,7 @@ first finish.
 
 ### Infection
 
-[Infection.cs](https://rustlegacy.io/plugins/Infection.cs): everyone runs, then one of them turns into a Fast Zombie (two from 7 players and bots, three from 12, four from 17), and whoever it kills becomes one too.
+[Infection.cs](https://rustlegacy.io/plugins/Infection.cs): everyone runs, then one of them turns into a Fast Zombie (two from 7 players and bots, three from 12, four from 17), and whoever it hits becomes one too, where they stand: one blow is enough, against bots as well.
 Your own inventory, health and position are put aside while you play and given back at the end, when you leave, when you
 disconnect and after a crash.
 
@@ -718,13 +718,13 @@ disconnect and after a crash.
 - The survivors have a P250 that never runs out of ammo, a hatchet and two medkits. Whoever is still alive after 5 minutes wins.
 - A zombie sees itself in third person, runs at 10 m/s and attacks with **left click**. Killed, it is back 3 seconds later, far
   from the survivors. Zombies do not hurt each other, neither do survivors.
-- The fewer zombies, the stronger they come back: 250 health and 55 damage against 3 survivors or more for each zombie, 150 and 45 against 1.5 or more,
-  else the creature's own (60 health, 30 to 40 damage). `ZombieHealth` and `ZombieDamage` set one strength for all of them. Only a Zombie or a Fast Zombie grows.
+- The fewer zombies, the stronger they come back: 160 health against 3 survivors or more for each zombie, 100 against 1.5 or more,
+  else the creature's own 60. `ZombieHealth` and `ZombieDamage` set one strength for all of them. Only a Zombie or a Fast Zombie grows.
 - The last survivor is outlined for everyone, through the walls, in a match of three or more. The zombies win when nobody is left. If the last zombie leaves the game, another
   survivor turns.
 - Bots fill a match up to the number the creator picks (`Bots`, 9 by default, `MaxBots`), and one player is then enough. They move around and shoot as
-  survivors; one that falls comes back as a zombie of the game.
-- The console says who turned, who killed them and how each match ended.
+  survivors; one that is hit becomes a zombie of the game.
+- The console says who turned, who hit them and how each match ended.
 
 Admins: `/infection stop`.
 
@@ -1472,6 +1472,7 @@ that returns something other than `null` decides.
 | `void OnPlayerConnected( RustPlayer player )` | A player appears on the server |
 | `void OnPlayerDisconnected( RustPlayer player )` | A player leaves, before their sleeper and inventory are saved. `player.Teleport( position )` here chooses where their sleeper lies (a plain `WorldPosition` does nothing: their machine is gone) |
 | `string OnPlayerChat( RustPlayer player, string message )` | A player writes in the public chat (not commands or whispers). `null`: the line goes out as it is; `""`: it is blocked; another text goes out instead. Each plugin gets the text the previous one returned |
+| `string OnWakeUpMessage( RustPlayer player, long secondsAway, string message )` | A player comes back to their sleeping body and is about to read "You've woken up from 5 minutes of unconsciousness.". `null`: it shows; `""`: nothing does; another text shows instead |
 | `string CanRunCommand( RustPlayer player, string command, string[] args )` | A player runs a plugin's command, typed or from a button, a menu or a key. Return a text to refuse it with that reason (no `/home` during a raid), `null` to let it run. `command` is in lower case, without the `/` |
 | `void OnMenuDrop( RustPlayer player, string card, string from, string to )` | A player dragged a card to another box in a window of your plugin: the `Id` of the card, of the box it left and of the one it goes to. See **Boxes and cards** |
 | `string OnPluginCall( string method, string[] args )` | Another plugin asks yours something, see **Plugins that work together** |
@@ -1615,7 +1616,7 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `SetPractice( player, on )` | A shooting range: the player's bullets go through people, bots and animals without touching them and only hit things (`SetPropHealth`, `OnPropDamaged`), with a hit marker. Their guns never empty and show ∞, whoever stands between them and the targets is not drawn on their screen, and no prop offers them its E action. Two players at practice neither see nor hear each other: with `SetPropFor`, each has their own targets. Over when the plugins restart |
 | `SetSanta( player, on )` | Father Christmas's suit over what the player wears, seen by everyone. `Holidays` tells whether it is the season on this server (`rl_snow` 2 from 15 December to 6 January, or 1). Over when the plugins restart |
 | `SetOutfit( player, new List<string> { "Kevlar Vest", "my_blue_boots" } )` | Clothes to look at, over what the player really wears: armor pieces by name, your custom ones with their `Dye`, `Tint` or `Material`, seen by everyone. Protection and inventory do not change. An empty list: bare; `null`: their own again. Over when the plugins restart |
-| `SetFrozen( player, on )` | Freeze a player: they cannot walk or jump, they can still look, shoot and talk (jail, AFK check, an admin's freeze). `player.IsFrozen` tells the state. Released when the plugins restart |
+| `SetFrozen( player, on, look )` | Freeze a player: they cannot walk or jump, they can still look, shoot and talk (jail, AFK check, an admin's freeze). `look: true`: they cannot turn their head either, for a countdown face to face (`LookAt` still turns them, their menus still open). `player.IsFrozen` tells the state. Released when the plugins restart |
 | `SetGhost( player, on )` | A pale, see-through body that nothing hurts and bots ignore: the wait before a fight. What they hold is up to you. Over when they change room and when the plugins restart |
 | `SetItemCooldown( player, "M4", 8f )` | This item stays in their belt for 8 seconds (600 at most): put away if it is in hand, it cannot be taken out, and its icon shows the wait. 0: ready at once |
 | `HoldSlot( player, 1 )` | They take slot 1 to 6 of their belt in hand: a kit given with the gun already out. 0: hands empty |
@@ -1624,6 +1625,7 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `FitMod( player, "Holo sight" )` | Put an attachment (`Holo sight`, `Laser Sight`, `Silencer`, `Flashlight Mod`) on every gun a player carries: a kill streak |
 | `ClearArrows( player )` | Take out the arrows stuck in a player, lost: the end of a round. Going in and out of a game that puts their things aside already does it |
 | `SetMovement( player, speed, jump, gravity )` | Multiply a player's speed, jump height and gravity (each 1 by default, 0.1 to 5): a low-gravity arena, a runner class. The server's movement check follows. Back to 1 when the plugins restart |
+| `SetFreeJumps( player, on )` | They jump again as soon as they land and keep their speed, for a climb or a parkour: the game makes everybody wait 1 second between two jumps. Back to normal with `false` or when the plugins restart |
 | `SetStatus( player, "id", "RAID BLOCK", "#ff5a4d", "gavel" )`, `RemoveStatus( player, "id" )` | A plaque above HEALTH and FOOD, with the game's own BLEEDING and COLD: text, color and icon. Same `id` again: replaced |
 | `Kick( player, reason )` | Kick a player with that reason. `false` for the host and the admins, who stay |
 | `OpenBox( player, "id", "Backpack", slots, contents )`, `CloseBox( player )` | Open a box of their own to a player, wherever they are, beside their inventory: 1 to 40 slots. See **Backpacks and plugin boxes** |
@@ -1940,7 +1942,7 @@ match. Your plugin has nothing to do, but to let `OnMatchLeave` take a player ou
 | `MatchIn( game, player )` | The match they are in or wait for, `null`: none. Once it is over or they left it |
 | `void OnMatchOver( string game, string id, Dictionary<string, int> scores )` | Hook. A match ended: what its plugin gave to `MatchOver`. Its players are still in it: note the scores, move nobody from here |
 
-`RunCommand( player, "/games leave arena" )` takes someone out of a match, as the Leave button does; `"/games leave"` out of everything they play, wait for or watch.
+`RunCommand( player, "/games leave arena" )` takes someone out of a match, as the Leave button does; `"/games leave"` out of everything they play, wait for or watch. Players have `/cancel` for a game that has not started yet, unless a plugin has a command of that name.
 
 ### Translate your plugin
 
@@ -2006,6 +2008,7 @@ void OnShop( ChatCommand cmd )
 | `PluginMenu` | |
 | --- | --- |
 | `Title`, `Text`, `Image` | Window title; text under it (rich text); a banner image above the text |
+| `Cover` | A picture across the top of the page (`"ui/games/shots/lobby.jpg"`, or an address, see **Images**), with `Image` as a logo and `Text` over it |
 | `Wide` | A large window with the tabs down its left side: a server's main menu, a shop |
 | `Icon`, `Color` | An icon beside the title, and the color of the window: the line under its title, the lit tab, notes, bars |
 | `Stats` | Figures in a row at the top: `new PluginMenuStat { Label = "Kills", Value = "128", Icon = "my_location", Color = "#9be15d" }` |
@@ -2030,6 +2033,7 @@ void OnShop( ChatCommand cmd )
 | --- | --- |
 | `Label`, `Command` | Text (rich text) and the chat command a click runs. Without a command it is a line to read, drawn flat: a rank, a reward, a rule |
 | `Item`, `Image` or `Icon` | Its icon: an item's (`"M4"`), an image address (see **Images**), or a [Material icon](https://fonts.google.com/icons?icon.set=Material+Icons) (`"home"`) |
+| `Cover` | A picture that fills the button, with its icon, label and description over it: a card, three to a row in a `Wide` window. The game has one for each mini-game, `"ui/games/shots/arena.jpg"` |
 | `Group` | Heading: consecutive buttons with the same group sit under it |
 | `Description` | A smaller second line under the label; the button then takes the whole row |
 | `Note` | Text on the right (in tiles: under the label), in the plugin colour: a price, a delay |
@@ -2061,7 +2065,7 @@ ShowMenu( player, menu );   // /kitsave: cmd.Args[0] is the name, cmd.Args[1] th
 | `PluginMenuField` | |
 | --- | --- |
 | `Id`, `Label`, `Hint` | Its name in the commands; the text beside it; a smaller line under that |
-| `Type` | `text` (default), `number`, `toggle` (`"1"` or `"0"`), `choice` (buttons, one of `Options`), `slider`, `item` (a grid of icons with a search: the items of `Options`, or every item of the game), `free` (a text with every sign but `< > { }`: an address), `secret` (the same, left out of the server's log: a password) |
+| `Type` | `text` (default), `number` (digits only; `Max` is the most that can be typed, unless it is the default 100; a minus sign if `Min` is below 0, a point if `Step` has decimals), `toggle` (`"1"` or `"0"`), `choice` (buttons, one of `Options`), `slider`, `item` (a grid of icons with a search: the items of `Options`, or every item of the game), `free` (a text with every sign but `< > { }`: an address), `secret` (the same, left out of the server's log: a password) |
 | `Value` | What it starts with |
 | `Options` | The choices of `choice` and `item` |
 | `Pictures` | Of a `choice`, a `PluginPreview` (see 3D preview) for each option: a small picture of it left of the name, in columns |
@@ -2247,7 +2251,8 @@ public override void OnPlayerDeath( RustPlayer player, RustLegacy.DamageInfo inf
 | `Rows`, `Header` | A table under the text: one string per line, its cells split by `\|` (`"Charles\|12\|3"`). `Header = true`: the first line is the title line |
 | `Bar` | A bar under the text, filled from 0 to 1; -1 (default): none |
 | `Countdown` | Seconds. The player's game counts them by itself and empties the bar; the block goes away at the end |
-| `Animation` | `"fade"` or `"slide"` (from the nearest edge): how it comes on screen, not played again when you set the same `id` with another text. `"pulse"`: it beats as long as it is there. `"shake"`: it shakes once each time you set it. Nothing else: a `Css` cannot animate |
+| `Blind` | `true` for a block that covers the view (a hunter while the others hide): it stays behind the pause menu and when the player hides their HUD, where everything else goes away. It never covers the menu itself |
+| `Animation` | `"fade"` or `"slide"` (from the nearest edge): how it comes on screen, not played again when you set the same `id` with another text. `"pulse"`: it beats as long as it is there. `"shake"`: it shakes once each time you set it. `""` (default): a card or a pill slides in, anything else fades in; `"none"`: it is just there. A `Css` cannot animate. Whatever you choose, a line or a score that changes jumps once, a `Bar` glides to its new length, and the last 5 seconds of a `Countdown` beat in red |
 | `Css`, `TextCss`, `IconCss`, `BarCss` | Your own style |
 
 A live scoreboard:

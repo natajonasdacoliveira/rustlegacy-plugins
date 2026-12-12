@@ -43,11 +43,13 @@ public class DuelConfig
 	public float AnswerSeconds { get; set; } = 30f;
 	/// <summary>No longer used: the game refuses every mini-game for 30 seconds after a fight.</summary>
 	public float CombatSeconds { get; set; } = 60f;
+	/// <summary>Meters between the two start points. An admin's spot keeps its own.</summary>
+	public float Distance { get; set; } = 40f;
 	/// <summary>Meters from the middle to the wall; more when the two start points are far apart.</summary>
 	public float Radius { get; set; } = 25f;
 	public string WallColor { get; set; } = "#ff2020";
-	/// <summary>Wooden barricades between the two, on open ground; 0: none. An admin's spot gets none.</summary>
-	public int Barricades { get; set; } = 7;
+	/// <summary>Wooden barricades between the two; 0: none. An admin's spot gets none. Three more always stand in front of each start point.</summary>
+	public int Cover { get; set; } = 18;
 	/// <summary>Largest stake each, with Economy.cs; 0: no stakes.</summary>
 	public long MaxStake { get; set; } = 5000;
 	/// <summary>Players can create a duel against a bot.</summary>
@@ -76,7 +78,7 @@ public class DuelSpot
 {
 	public Vector3 A { get; set; }
 	public Vector3 B { get; set; }
-	/// <summary>Open ground: barricades for cover.</summary>
+	/// <summary>Not an admin's spot: barricades for cover.</summary>
 	public bool Bare { get; set; }
 }
 
@@ -547,10 +549,11 @@ public class Duel : RustPlugin
 		{
 			var middle = town != null ? room.FreeSpot( town.Value, 25f ) : room.FreeSpot( RustGameManager.FindSpawnPosition( Scene ), 250f );
 			if ( middle == null ) continue;
-			var a = room.FreeSpot( middle.Value + Vector3.Forward * 12f * M, 4f );
-			var b = room.FreeSpot( middle.Value - Vector3.Forward * 12f * M, 4f );
+			var half = Rotation.FromYaw( Game.Random.Float( 0f, 360f ) ).Forward * Math.Clamp( _config.Distance, 15f, 80f ) * 0.5f * M;
+			var a = room.FreeSpot( middle.Value + half, 4f );
+			var b = room.FreeSpot( middle.Value - half, 4f );
 			if ( a == null || b == null || Math.Abs( a.Value.z - b.Value.z ) > 4f * M ) continue;
-			return new DuelSpot { A = a.Value, B = b.Value, Bare = town == null };
+			return new DuelSpot { A = a.Value, B = b.Value, Bare = true };
 		}
 		return null;
 	}
@@ -614,27 +617,42 @@ public class Duel : RustPlugin
 		zone.Solid = "both";
 		zone.NoRadiation = true;
 		room.WatchFly = zone;
+		Shield( room, spot.A, spot.B );
+		Shield( room, spot.B, spot.A );
 		if ( spot.Bare ) Barricade( room, spot );
 		Enter( a, kit, spot.A, spot.B, match.NameB );
 		if ( b != null ) Enter( b, kit, spot.B, spot.A, a.DisplayName );
 		return true;
 	}
 
-	/// <summary>Cover on open ground, each turned its own way: 5 m from a start point, 4 m from each other.</summary>
+	/// <summary>Three barricades side by side (2.9 m each), 3 m in front of a start point: nobody is shot where they arrive.</summary>
+	void Shield( PluginRoom room, Vector3 at, Vector3 enemy )
+	{
+		var way = (enemy - at).WithZ( 0f ).Normal;
+		var side = way.Cross( Vector3.Up );
+		for ( var i = -1; i <= 1; i++ ) Fence( room, at + way * 3f * M + side * i * 3f * M, way.EulerAngles.yaw + 90f );
+	}
+
+	/// <summary>Cover across the field, each turned its own way: 7 m from a start point, 4 m from each other.</summary>
 	void Barricade( PluginRoom room, DuelSpot spot )
 	{
 		var put = new List<Vector3> { spot.A, spot.B };
-		for ( var i = 0; i < _config.Barricades * 6 && put.Count < _config.Barricades + 2; i++ )
+		for ( var i = 0; i < _config.Cover * 6 && put.Count < _config.Cover + 2; i++ )
 		{
-			var at = room.FreeSpot( (spot.A + spot.B) * 0.5f, _config.Radius * 0.6f );
+			var at = room.FreeSpot( (spot.A + spot.B) * 0.5f, Meters( spot.A, spot.B ) * 0.5f );
 			if ( at == null ) continue;
 			var free = true;
-			for ( var n = 0; n < put.Count; n++ ) if ( Meters( at.Value, put[n] ) < (n < 2 ? 5 : 4) ) free = false;
+			for ( var n = 0; n < put.Count; n++ ) if ( Meters( at.Value, put[n] ) < (n < 2 ? 7 : 4) ) free = false;
 			if ( !free ) continue;
 			put.Add( at.Value );
-			var ground = RoomTrace.RunIn( Scene.Trace.Ray( at.Value + Vector3.Up * 30f, at.Value + Vector3.Down * 400f ).WithoutTags( "player", "trigger", "animal", "ragdoll" ), room.Id );
-			room.SpawnProp( "models/legacy/barricade_fence_deployable/barricade_fence_deployable.vmdl", ground.Hit ? ground.EndPosition : at.Value, Game.Random.Float( 0f, 360f ), true );
+			Fence( room, at.Value, Game.Random.Float( 0f, 360f ) );
 		}
+	}
+
+	void Fence( PluginRoom room, Vector3 at, float yaw )
+	{
+		var ground = RoomTrace.RunIn( Scene.Trace.Ray( at + Vector3.Up * 80f, at + Vector3.Down * 400f ).WithoutTags( "player", "trigger", "animal", "ragdoll" ), room.Id );
+		room.SpawnProp( "models/legacy/barricade_fence_deployable/barricade_fence_deployable.vmdl", ground.Hit ? ground.EndPosition : at, yaw, true );
 	}
 
 	/// <summary>It stands on its start point until the fight.</summary>
@@ -662,7 +680,7 @@ public class Duel : RustPlugin
 			else Give( p, item.Item, item.Amount );
 		}
 		HoldSlot( p, 1 );
-		SetFrozen( p, true );
+		SetFrozen( p, true, look: true );
 		p.Teleport( at + Vector3.Up * 10f );
 		LookAt( p, enemy + Vector3.Up * 60f );
 		Notify( p, new PluginNotice { Id = "duel", Style = "big", Place = "top", Title = $"Duel against {enemyName}", Text = "{time}", Color = Accent, Seconds = _config.CountdownSeconds, Animation = "pop" } );

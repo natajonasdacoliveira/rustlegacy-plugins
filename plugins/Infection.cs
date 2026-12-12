@@ -1,4 +1,4 @@
-// Infection: everyone runs, then one of them (more in a big match) turns into a Fast Zombie, seen from behind. Whoever it kills becomes a zombie too. /infection to play.
+// Infection: everyone runs, then one of them (more in a big match) turns into a Fast Zombie, seen from behind. One hit, and whoever it touches is a zombie too. /infection to play.
 // The fewer zombies there are for the survivors, the stronger each one is: the first ones catch someone, and the last survivors can still hold out.
 // The survivors who hold out until the end of the time win; the last one is outlined for everybody, through the walls.
 // Bots can fill a match: they move around and shoot as survivors. One that falls comes back as one of the game's zombies, which hunts the
@@ -114,7 +114,7 @@ public class Infection : RustPlugin
 	const string Blood = "#ff5040";
 	const string OpenField = "Open field";
 
-	public override string Description => "One player is a zombie, and whoever it kills becomes one too. Hold out until the end. /infection";
+	public override string Description => "One player is a zombie, and whoever it hits becomes one too. Hold out until the end. /infection";
 
 	InfectionConfig _config;
 	readonly List<InfectionMatch> _matches = new List<InfectionMatch>();
@@ -143,8 +143,8 @@ public class Infection : RustPlugin
 		_config.Radius = Math.Clamp( _config.Radius, 20f, 150f );
 		var grows = _config.Creature.ToLower() == "fast zombie" || _config.Creature.ToLower() == "zombie";   // the others are strong enough
 		AddZombie( "Infected", 0f, 0f );
-		AddZombie( "Strong Infected", grows ? 150f : 0f, grows ? 45f : 0f );
-		AddZombie( "Raging Infected", grows ? 250f : 0f, grows ? 55f : 0f );   // two blows kill
+		AddZombie( "Strong Infected", grows ? 100f : 0f, 0f );
+		AddZombie( "Raging Infected", grows ? 160f : 0f, 0f );   // health only: one blow is enough whatever the damage
 		AddCommand( "infection", OnCommand, "Infection", false, "join | leave" );
 		AddTile( new PluginTile { Label = "Infection", Command = "/infection", Icon = "coronavirus", Category = "Play", Description = "Survive, or turn everyone into a zombie" } );
 		List();
@@ -237,7 +237,7 @@ public class Infection : RustPlugin
 		fields.Add( new PluginMenuField { Id = "bots", Label = "Bots", Hint = "They join until there are this many players", Type = "slider", Min = 0, Max = _names.Count, Value = _config.Bots.ToString() } );
 		ListGame( new PluginGameInfo
 		{
-			Title = "Infection", Command = "infection", Icon = "coronavirus", Color = Accent, Description = $"One of you is a zombie, and whoever it kills becomes one. {(_config.Bots > 1 ? "Bots fill the match." : $"It starts by itself with {_config.MinPlayers} players.")} You lose nothing.",
+			Title = "Infection", Command = "infection", Icon = "coronavirus", Color = Accent, Description = $"One of you is a zombie, and whoever it hits becomes one. {(_config.Bots > 1 ? "Bots fill the match." : $"It starts by itself with {_config.MinPlayers} players.")} You lose nothing.",
 			PlayersCreate = _config.PlayersCreate, MaxMatches = _config.MaxMatches, Fields = fields, MinPlayers = _config.Bots > 1 ? 1 : _config.MinPlayers, MaxPlayers = _config.MaxPlayers,
 		} );
 	}
@@ -559,25 +559,30 @@ public class Infection : RustPlugin
 		foreach ( var one in all ) if ( one.P != null ) players.Add( one );
 		var from = m.In.Count > 1 && players.Count == m.In.Count ? players : all;
 		if ( from.Count == 0 ) return;
-		var f = from[Game.Random.Int( 0, from.Count - 1 )];
+		Change( m, from[Game.Random.Int( 0, from.Count - 1 )], null );
+	}
+
+	/// <summary>A survivor becomes a zombie on the spot.</summary>
+	void Change( InfectionMatch m, InfectionPlayer f, InfectionPlayer by )
+	{
 		var body = BodyOf( f );
-		Turn( m, f, null );
+		Turn( m, f, by );
 		if ( f.P != null ) { if ( body != null ) Equip( m, f ); return; }   // dead: OnPlayerRespawned does it
 		RemoveBot( f.Body );
 		f.Mob = m.Room.SpawnMob( ZombieOf( m ).Name, body != null ? body.WorldPosition + Vector3.Up * 10f : FarSpot( m ) );
 	}
 
-	/// <summary>One more zombie. <paramref name="by"/>: who killed them, null: nobody.</summary>
+	/// <summary>One more zombie. <paramref name="by"/>: who hit them, null: nobody.</summary>
 	void Turn( InfectionMatch m, InfectionPlayer f, InfectionPlayer by )
 	{
 		f.Zombie = true;
 		f.NextAt = RealTime.Now + _config.RespawnSeconds;
 		m.Fallen = NameOf( f );
 		if ( by != null ) by.Turned++;
-		Puts( $"match {m.Id}: {m.Fallen} turned{(by != null ? $", killed by {NameOf( by )}" : "")}, {Side( m, false ).Count} left" );
+		Puts( $"match {m.Id}: {m.Fallen} turned{(by != null ? $", hit by {NameOf( by )}" : "")}, {Side( m, false ).Count} left" );
 		foreach ( var p in Audience( m ) )
 		{
-			if ( f.P == p ) Notify( p, new PluginNotice { Id = "infection", Style = "banner", Place = "top", Title = "You are a zombie", Text = "Kill the survivors, they will join you", Icon = "coronavirus", Color = Blood, Seconds = 6f, Sound = "plugin_horn" } );
+			if ( f.P == p ) Notify( p, new PluginNotice { Id = "infection", Style = "banner", Place = "top", Title = "You are a zombie", Text = "One hit, and they join you", Icon = "coronavirus", Color = Blood, Seconds = 6f, Sound = "plugin_horn" } );
 			else Notify( p, new PluginNotice { Title = by != null ? $"{NameOf( by )} turned {NameOf( f )}" : $"{NameOf( f )} is a zombie", Icon = "coronavirus", Color = Blood } );
 		}
 	}
@@ -667,7 +672,8 @@ public class Infection : RustPlugin
 		var m = MatchOf( bot );
 		if ( m == null ) return null;
 		var by = FighterOf( m, info.Attacker );
-		return m.State == "play" && by != null && by.Zombie;
+		if ( m.State == "play" && by != null && by.Zombie ) Bite( m, m.Bots[bot.PluginName], by );
+		return false;
 	}
 
 	public override void OnBotKilled( HostileBot bot, RustPlayer killer, RustLegacy.DamageInfo info )
@@ -866,8 +872,17 @@ public class Infection : RustPlugin
 		if ( m.State != "play" ) return false;
 		var by = FighterOf( m, info.Attacker );
 		if ( by == null || by.P == victim ) return null;
-		return by.Zombie != m.In[victim.SteamId].Zombie;
+		if ( by.Zombie && !m.In[victim.SteamId].Zombie ) Bite( m, m.In[victim.SteamId], by );
+		return !by.Zombie && m.In[victim.SteamId].Zombie;
 	}
+
+	/// <summary>One hit of a zombie: they turn where they stand. A moment later: this runs inside the damage.</summary>
+	void Bite( InfectionMatch m, InfectionPlayer f, InfectionPlayer by ) => After( 0f, () =>
+	{
+		if ( !_matches.Contains( m ) || m.State != "play" || f.Zombie || BodyOf( f ) == null || f.P != null && (f.P.IsDead || MatchOf( f.P ) != m) ) return;
+		Change( m, f, by );
+		Check( m );
+	} );
 
 	public override void OnPlayerDeath( RustPlayer player, RustLegacy.DamageInfo info )
 	{

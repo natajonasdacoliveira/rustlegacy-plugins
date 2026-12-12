@@ -932,7 +932,7 @@ public class Murder : RustPlugin
 		f.PunishedUntil = RealTime.Now + _config.PunishSeconds;
 		Refit( m, f );
 		SetMovement( f.P, 0.55f, 0.7f );
-		SetHud( f.P, "blind", new PluginHudBlock { X = 50, Y = 50, Color = Accent, Text = "You shot an innocent  <b>{time}</b>", Countdown = _config.PunishSeconds, Css = "width: 6000px; height: 4000px; font-size: 30px; background-color: rgba( 20, 0, 0, 0.86 ); justify-content: center; align-items: center;" } );
+		SetHud( f.P, "blind", new PluginHudBlock { X = 50, Y = 50, Blind = true, Color = Accent, Text = "You shot an innocent  <b>{time}</b>", Countdown = _config.PunishSeconds, Css = "width: 6000px; height: 4000px; font-size: 30px; background-color: rgba( 20, 0, 0, 0.86 ); justify-content: center; align-items: center;" } );
 		PlaySound( f.P, "plugin_lose" );
 	}
 

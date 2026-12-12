@@ -90,7 +90,8 @@ With [Groups.cs](https://rustlegacy.io/plugins/Groups.cs), admins do the same in
 
 Only install plugins you trust. A plugin can do anything an admin can: give items, teleport, kill, kick. It cannot
 read or write files outside the game's data folder, reach the internet or touch the players' computers (the script
-engine blocks it).
+engine blocks it). One exception: a plugin can play an [Archipelago](#archipelago-rooms) room, through the game, which
+writes the address of every room in the console.
 
 ## 2. Ready-made plugins
 
@@ -118,7 +119,7 @@ Each player can change these keys in the s&box key bindings. The chat commands b
 | **Money and rewards** | [Economy](#economy), [Casino](#casino), [Cases](#cases), [Quests](#quests), [Levels](#levels), [Bounty](#bounty), [ChatGames](#chatgames), [Kits](#kits), [Recycler](#recycler), [Outpost](#outpost) |
 | **PvP and raids** | [KillFeed](#killfeed), [Karma](#karma), [RaidBlock](#raidblock), [WipeBlock](#wipeblock), [SafeZones](#safezones) |
 | **Bases and community** | [Clans](#clans), [Home](#home), [Backpack](#backpack), [AutoDoors](#autodoors), [BaseLights](#baselights), [Teleporter](#teleporter), [Remover](#remover), [Votes](#votes), [AutoSplitter](#autosplitter), [Spray](#spray) |
-| **World, events and items** | [Airdrop](#airdrop), [Meteor](#meteor), [AlphaWolf](#alphawolf), [Presents](#presents), [Survival](#survival), [Legendary](#legendary), [AK47](#ak47), [Rally](#rally), [NoMobs](#nomobs), [ClearSky](#clearsky), [NoGrass](#nograss), [Skinner](#skinner), [Dungeon](#dungeon) |
+| **World, events and items** | [Airdrop](#airdrop), [Meteor](#meteor), [AlphaWolf](#alphawolf), [Presents](#presents), [Survival](#survival), [Legendary](#legendary), [AK47](#ak47), [Rally](#rally), [NoMobs](#nomobs), [ClearSky](#clearsky), [NoGrass](#nograss), [Skinner](#skinner), [Dungeon](#dungeon), [Archipelago](#archipelago) |
 | **Running the server** | [ServerInfo](#serverinfo), [Groups](#groups), [Chat](#chat), [Jail](#jail), [Give](#give), [Creative](#creative), [ReservedSlots](#reservedslots), [WipeTimer](#wipetimer), [Stations](#stations), [MapMaker](#mapmaker) |
 
 ### Arena
@@ -1232,6 +1233,42 @@ announced and on everyone's map. Inside, three waves of mobs and a boss, in a [r
   `FromBuildings`, `GatherSeconds`, `MaxPlayers`, `MaxGroups`, `RunMinutes`, `Radius`, `Mobs`, `MobsPerPlayer`, `MobsPerWave`, `MaxAlive`,
   `BossHealth`, `BossHealthPerPlayer`, `Rewards`.
 
+### Archipelago
+
+[Archipelago.cs](https://rustlegacy.io/plugins/Archipelago.cs): your world plays one slot of an [Archipelago](https://archipelago.gg)
+multiworld, a randomizer that mixes several games. Your recipes are hidden in the other games, and what you buy here sends them
+their items. It works alone or with friends, and a lobby is the simplest way: only the host connects, the others join as usual.
+
+1. Someone generates the multiworld with Archipelago and the Rust Legacy apworld. One YAML file is one world, however many play in it:
+   [make yours here](https://rustlegacy.io/archipelago).
+2. Host a **new world** with the Legacy+ preset and turn this plugin on.
+3. A window asks for the room: its address, the slot's name, the password if there is one. In the chat: `/ap archipelago.gg:12345 YourSlot`.
+
+The whole setup, for someone who never played Archipelago: [rustlegacy-archipelago](https://github.com/rustlegacyio/rustlegacy-archipelago).
+
+| Command | Who | Does |
+| --- | --- | --- |
+| `/ap` | Everyone | The window: Shop, Deliveries, Log, Connection |
+| `/ap hint <item>` | Everyone | Asks the room where an item is |
+| `/ap <text>` | Everyone | Talks in the room, under your name. A line that starts with `!` is a command of the room, for admins |
+| `/ap hud` | Everyone | Shows or hides the pot on your screen |
+| `/ap <address:port> <slot>` | Admins | Joins a room. With a password, use the window |
+| `/ap connect force` | Admins | Uses this world although someone already built or learned something in it |
+| `/ap continue` | Admins | After a wipe, goes on with the seed in the new world |
+| `/ap disconnect` | Admins | Back to the usual game. The seed is kept |
+
+- Everyone starts with 25 recipes, from the bow to the wooden base. The others come from the multiworld, to every player at once. Research and blueprints teach nothing.
+- The shop has four paths, bought in order: Gathering, Combat, Building and Exploration. A check asks for a price and something done, such as 900 wood or 12 crates. The pot and the progress belong to everyone.
+- Gathering, hunting, zombies, mutants and AI survivors fill the pot, and so does a payday every 10 minutes. This money has nothing to do with Economy.
+- Weapons, tools, armor and explosives you have not received leave the loot and are sold to the pot when someone opens it.
+- The goal is the multiworld vault, under the Archipelago logo on the map. It stays sealed until the six recipes of the Explosive Charge are received: its sign says how many are left. Then the chat tells everyone, and a beam rises over it. It opens with Explosive Charges placed on it, 20 by default, and its six orbs go dark as they blow. Nothing else can be built within 15 m.
+- What the room says about your slot shows in the chat, with the name of the player who bought the check: "RedFive sent Dice Fragment to Friend". `/ap log` keeps the last 60 lines.
+- If the room is down, play on: purchases are saved and sent when it answers again. Each world remembers its room, and a seed can go on in another world.
+- Zombies and airdrops stay on while a seed is played, because some checks ask for them.
+- s&box only reaches a server on your own computer on the ports 80, 443, 8080 and 8443: `localhost:8080`.
+- `plugins/config/Archipelago.json`: where the vault stands and where its door looks (`VaultX`, `VaultY`, `VaultZ`, `VaultYaw`), on flat open ground: it is 12 m wide.
+- The [Archipelago logo](https://github.com/ArchipelagoMW/Archipelago) is by Krista Corkos and Christopher Wilson, [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): credit them, and no commercial use.
+
 ### Jail
 
 [Jail.cs](https://rustlegacy.io/plugins/Jail.cs), for admins: stand where the jail should be and type `/jail here` (5 m around
@@ -1469,6 +1506,7 @@ that returns something other than `null` decides.
 | `void OnItemStored( RustPlayer player, ItemContainer container, ItemDefinition item, int amount )` | A player just put items in a placed container: box, stash, furnace, campfire... Once per item, after the whole move (**Store all** too). Not a bag, a vehicle's trunk nor a box of `OpenBox` |
 | `void OnContainerChanged( ItemContainer container )` | The contents of a placed container changed, whoever did it: a player, the fire burning in it, an AI survivor or a plugin. Once per container and frame, not when the world loads. Read it with `container.Get( slot )` and `container.Slots.Count`; `PlacedItem( container.GameObject )` is what it is, `OwnerOf( container.GameObject )` who placed it. What plugins change from inside this hook does not call it again, so no loop; a change made later (`After`) does |
 | `bool? CanUseItem( RustPlayer player, ItemDefinition item )` | A player is about to eat, heal (themself or the player in front), study a blueprint or draw blood. `false`: nothing happens and nothing is used up |
+| `bool? CanResearch( RustPlayer player, ItemDefinition item )` | A player studies an item with a research kit, at a workbench, and would learn its recipe. `false`: they do not, and the kit is not used |
 | `void OnItemUsed( RustPlayer player, ItemDefinition item )` | After its effect: where a custom item gets an effect of its own. `IsItem( item, "id" )` tells which |
 | `bool? CanHoldItem( RustPlayer player, ItemDefinition item )` | A player takes an item in hand. `false`: it is put away at once, and the server refuses its shots and blows (no weapons in a town, a bow-only event) |
 | `void OnBoxChanged( RustPlayer player, string id, List<WorldSave.SlotData> contents )` | The contents of a box opened with `OpenBox` changed: save them here |
@@ -2000,7 +2038,7 @@ ShowMenu( player, menu );   // /kitsave: cmd.Args[0] is the name, cmd.Args[1] th
 | `PluginMenuField` | |
 | --- | --- |
 | `Id`, `Label`, `Hint` | Its name in the commands; the text beside it; a smaller line under that |
-| `Type` | `text` (default), `number`, `toggle` (`"1"` or `"0"`), `choice` (buttons, one of `Options`), `slider`, `item` (a grid of icons with a search: the items of `Options`, or every item of the game) |
+| `Type` | `text` (default), `number`, `toggle` (`"1"` or `"0"`), `choice` (buttons, one of `Options`), `slider`, `item` (a grid of icons with a search: the items of `Options`, or every item of the game), `free` (a text with every sign but `< > { }`: an address), `secret` (the same, left out of the server's log: a password) |
 | `Value` | What it starts with |
 | `Options` | The choices of `choice` and `item` |
 | `Pictures` | Of a `choice`, a `PluginPreview` (see 3D preview) for each option: a small picture of it left of the name, in columns |
@@ -2008,7 +2046,7 @@ ShowMenu( player, menu );   // /kitsave: cmd.Args[0] is the name, cmd.Args[1] th
 | `Min`, `Max`, `Step` | The slider's ends (0 and 100) and its step (1) |
 | `Placeholder` | Grey text of an empty `text` or `number` field. On an `item` field, what an empty one says (`"None"`): the player can then clear it |
 
-Only letters, digits, spaces and `. , ' _ -` go through, 64 characters at most. A player can send anything by typing the command
+Only letters, digits, spaces and `. , ' _ -` go through (`free` and `secret` aside), 64 characters at most. A player can send anything by typing the command
 themself: check every value.
 
 #### Boxes and cards
@@ -2896,6 +2934,30 @@ public override void OnLootSpawned( string table, Vector3 position, List<LootDro
 changes it (`true`: at once, without the 2 minute fade). `Hour` is Legacy's time of day (0 to 24), `SetHour( 21.5f )`
 changes it. `CanChangeWeather` keeps a weather: ClearSky refuses everything but `"clear"`.
 
+### Archipelago rooms
+
+[Archipelago](https://archipelago.gg) mixes the items of several games, played by several people, into one shared game. The
+game speaks its protocol and hands your plugin the result: a world plays one slot of a room, and the host alone is connected.
+You also need an Archipelago world (an `.apworld`, in Python) that says what your items and checks are.
+
+| Helper | Does |
+| --- | --- |
+| `ApConnect( address, slot, password )` | Join a room: `"archipelago.gg:12345"`, the slot's name, `""` without a password. One plugin at a time, until it stops. On your own computer, s&box only reaches ports 80, 443, 8080 and 8443 |
+| `ApDisconnect()`, `ApOnline` | Leave it; whether the room is there now |
+| `ApSlotData<T>()` | What your Archipelago world put in `slot_data`, read into a class of your file. `null` before `OnApConnected` |
+| `ApCheck( locations, by )` | Send checks, by id (`List<long>`). Nothing goes out while offline: save yours, and send them again in `OnApConnected` until `OnApChecked` names them |
+| `ApGoal()` | This slot won. Offline, the same: say it again at the next connection |
+| `ApSay( text )` | Talk in the room. A line that starts with `!` is a command of the server: `!hint Furnace`, `!missing` |
+
+| Hook | When |
+| --- | --- |
+| `void OnApConnected( ApRoom room )` | The room let you in, after each lost connection too. `room.Seed`, `room.Slot` and `room.Checked`, the checks it already has |
+| `void OnApRefused( string reason )` | Wrong slot, password, version or address: the game does not try again |
+| `void OnApItems( int index, List<ApItem> items )` | Items for you: `Id`, `Name`, `From` (who found it). **The server sends the whole list again at each connection**, with `index` 0: save how many you gave, and skip those |
+| `void OnApChecked( List<long> locations )` | The room has these checks now |
+| `void OnApMessage( string text )` | A line about your slot, or something someone said, in color and ready for `Broadcast`. A check sent with `by` names that player instead of the slot |
+| `void OnApDisconnected()` | The room is gone, or did not answer the first time. The game keeps trying, every minute at most: let people play on |
+
 ### Player rules and server settings
 
 A player's vitals can be read and changed: `player.Health`, `player.Calories`, `player.Radiation`, `player.Bleeding`
@@ -3305,6 +3367,9 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/legacy/weaponlootbox/weaponlootbox.vmdl` | 1.4 × 0.7 × 0.5 m |
 | `models/legacy/wooddoor_corpse/wooddoor_corpse.vmdl` | 1.6 × 0.2 × 0.2 m |
 | `models/legacy/woodpile/woodpile.vmdl` | 2.9 × 2.3 × 1.7 m |
+| `models/plugins/archipelago_beam.vmdl` | 1.7 × 1.7 × 149.9 m |
+| `models/plugins/archipelago_orb.vmdl` | 1.1 × 1.1 × 1.1 m |
+| `models/plugins/archipelago_vault.vmdl` | 12.7 × 12.7 × 8.6 m |
 | `models/plugins/ball.vmdl` | 2.0 × 2.0 × 2.0 m |
 | `models/plugins/flag.vmdl` | 1.1 × 0.4 × 2.2 m |
 | `models/plugins/outpost/arch.vmdl` | 2.1 × 13.6 × 12.2 m |
@@ -3546,6 +3611,7 @@ hook or a library call becomes the line below.
 | `OnItemCraft` | `CanCraft( player, item, amount )`, then `OnCrafted( player, item, count )` at the end |
 | `OnItemAdded`, `OnItemRemoved` | `OnItemAdded( player, item, amount )` for a player's inventory, `OnContainerChanged( container )` for a box or a furnace |
 | `OnAirdrop( Vector3 )` | `OnAirdrop( crate )`: `crate.WorldPosition` |
+| `OnResearchItem` | `CanResearch` |
 | (no Oxide hook) | `OnGather`, `CanSpawnAnimal`, `CanDropDeathBag`, `OnDeployableUse`, the vehicle hooks (Legacy had no cars) |
 | `rust.SendChatMessage`, `SendReply` | `Reply( player, text )` |
 | `rust.BroadcastChat` | `Broadcast( text )` |
@@ -3553,8 +3619,8 @@ hook or a library call becomes the line below.
 | `rust.FindPlayer`, `rust.UserIDFromPlayer` | `FindPlayer( nameOrSteamId )`, `player.SteamId` |
 | `timer.Once`, `timer.Repeat`, `NextFrame` | `After( seconds, ... )`, `Every( seconds, ... )`, `After( 0, ... )` |
 | `permission.RegisterPermission`, `UserHasPermission`, groups | `RegisterPermission`, `HasPermission`, `CreateGroup`, `AddToGroup`... (section 1) |
-| `webrequest.EnqueueGet` | Not available: plugins cannot reach the internet |
-| `OnStructureDecay`, `OnRunCommand`, `OnResearchItem`, loot tables | Not yet. Decay has its server settings (`rl_decay`, `rl_decay_rate`), loot its scale (`rl_loot_scale_min`) |
+| `webrequest.EnqueueGet` | Not available: plugins cannot reach the internet, [Archipelago rooms](#archipelago-rooms) aside |
+| `OnStructureDecay`, `OnRunCommand`, loot tables | Not yet. Decay has its server settings (`rl_decay`, `rl_decay_rate`), loot its scale (`rl_loot_scale_min`) |
 
 ### Script engine rules
 

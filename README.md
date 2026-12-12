@@ -522,6 +522,14 @@ Every hour or so a portal opens on the island. Go in with your own things and wh
 the Warden, and a chest for the survivors. Dying inside costs you the reward, nothing else.<br>
 <code>/dungeon</code> <code>/dungeon leave</code> · <code>/dungeon open</code> <code>/dungeon here</code> <code>/dungeon stop</code> (admins)
 </td>
+<td valign="top">
+<a href="plugins/Archipelago.cs"><img src=".github/assets/screenshots/Archipelago.jpg" alt="Archipelago"></a>
+
+### 🌐 [Archipelago](plugins/Archipelago.cs)
+Play your world as one slot of an [Archipelago](https://archipelago.gg) multiworld, alone or with friends in a lobby. Your
+recipes are hidden in other games. Four paths to buy with a common pot send those games their items, and a vault ends it all.<br>
+<code>/ap</code> <code>/ap hint</code> · <code>/ap archipelago.gg:12345 YourSlot</code> (admins)
+</td>
 </tr>
 </table>
 

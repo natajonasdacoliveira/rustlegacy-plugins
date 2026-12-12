@@ -91,7 +91,7 @@ Waves of zombies, a shop between them and a giant bear every five. Rewards by wa
 <a href="plugins/PropHunt.cs"><img src=".github/assets/screenshots/PropHunt.jpg" alt="PropHunt"></a>
 
 ### 🛢️ [PropHunt](plugins/PropHunt.cs)
-Hide as a barrel or a crate in a rad town full of them while the hunters search, then swap roles. Every missed shot hurts the hunter.<br>
+Hide as a barrel or a crate in a rad town full of them while the hunters search, then swap roles. Shooting a real object hurts the hunter, and the hidden make a noise now and then.<br>
 <code>/prophunt</code> <code>/prophunt join</code> <code>/prophunt change</code>
 </td>
 </tr>
@@ -100,8 +100,8 @@ Hide as a barrel or a crate in a rad town full of them while the hunters search,
 <a href="plugins/Race.cs"><img src=".github/assets/screenshots/Race.jpg" alt="Race"></a>
 
 ### 🏁 [Race](plugins/Race.cs)
-Car races with laps, gaps and records, on the two tracks that come with it (one with jumps) or on those the admins make. On the
-motorbike or in the minicopter too, with their addon. Works alone against the clock.<br>
+Car races with laps, gaps and records, with a boost, on the three circuits that come with it (jumps, shortcuts, a real road) or on those the admins make. On the
+motorbike or in the minicopter too, with their addon. Bots fill the grid, or race alone against the clock.<br>
 <code>/race</code> <code>/race join</code> <code>/race reset</code> <code>/race leave</code>
 </td>
 <td valign="top">
@@ -126,7 +126,7 @@ fill a match.<br>
 <a href="plugins/Infection.cs"><img src=".github/assets/screenshots/Infection.jpg" alt="Infection"></a>
 
 ### 🦠 [Infection](plugins/Infection.cs)
-One of you turns into a fast zombie, and whoever it kills becomes one too. Hold out until the end: everyone sees the last survivor through the walls.<br>
+One of you turns into a fast zombie, and whoever it hits becomes one too. Hold out until the end: everyone sees the last survivor through the walls.<br>
 <code>/infection</code> <code>/infection join</code> <code>/infection leave</code>
 </td>
 </tr>
@@ -135,7 +135,7 @@ One of you turns into a fast zombie, and whoever it kills becomes one too. Hold 
 <a href="plugins/AnimalHunt.cs"><img src=".github/assets/screenshots/AnimalHunt.jpg" alt="AnimalHunt"></a>
 
 ### 🐻 [AnimalHunt](plugins/AnimalHunt.cs)
-Half of you are bears and wolves, the others hunt them with a rifle, and the two sides swap every round. One life each.<br>
+Half of you are animals, from the chicken to the bear, among real ones; the others hunt them with a rifle, and the two sides swap every round. One life each.<br>
 <code>/animalhunt</code> <code>/animalhunt join</code> <code>/animalhunt leave</code>
 </td>
 <td valign="top">
@@ -143,7 +143,7 @@ Half of you are bears and wolves, the others hunt them with a rifle, and the two
 
 ### 🧨 [RaidTraining](plugins/RaidTraining.cs)
 Learn to raid against the clock: a ready-made metal base, small, medium or large, C4 and grenades given, and the loot to
-reach. Best times and fewest explosives for each base, alone or as a team.<br>
+reach past its armed defenders. Best times and fewest explosives for each base, alone or as a team.<br>
 <code>/raidtraining</code> <code>/raidtraining retry</code> <code>/raidtraining top</code> <code>/raidtraining leave</code>
 </td>
 </tr>
@@ -152,8 +152,8 @@ reach. Best times and fewest explosives for each base, alone or as a team.<br>
 <a href="plugins/TTT.cs"><img src=".github/assets/screenshots/TTT.jpg" alt="TTT"></a>
 
 ### 🎭 [TTT](plugins/TTT.cs)
-Trouble in Terrorist Town: one of you is not what they say. Find a weapon, examine the bodies, and find the traitor before they kill everyone. From 4
-real players.<br>
+Trouble in Terrorist Town: one of you is not what they say. Find a weapon, examine the bodies, and find the traitor before they kill everyone. Bots
+fill the match, so you can play alone.<br>
 <code>/ttt</code> <code>/ttt join</code> <code>/ttt role</code> <code>/ttt leave</code>
 </td>
 <td valign="top">
@@ -170,7 +170,7 @@ Bots fill the match, so you can play alone.<br>
 <a href="plugins/CatamountLeague.cs"><img src=".github/assets/screenshots/CatamountLeague.jpg" alt="CatamountLeague"></a>
 
 ### ⚽ [CatamountLeague](plugins/CatamountLeague.cs)
-Football in cars, Red against Blue, 1v1 to 4v4: push the ball into the other goal, first to 5. Alone, a goal challenge: 90 seconds, your best score is kept.<br>
+Football in cars, Red against Blue, 1v1 to 4v4: push the ball into the other goal, first to 5. Bots play with and against you; without them, a goal challenge alone in 90 seconds.<br>
 <code>/ball</code> <code>/ball join</code> <code>/ball leave</code> <code>/ball top</code>
 </td>
 <td valign="top">

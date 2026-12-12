@@ -1531,7 +1531,7 @@ that returns something other than `null` decides.
 | Hook | When |
 | --- | --- |
 | `bool? CanSpawnAnimal( string kind, string species, Vector3 position )` | A zombie, mutant or animal is about to appear. `kind`: `zombie`, `mutant` or `animal`; `species`: "Wolf", "Fast Zombie"... `false`: it does not appear, its spawn point tries again later |
-| `void OnAirdrop( SupplyCrate crate )` | A plane dropped a crate (it is still falling). `crate.WorldPosition` follows it; `crate.IsValid` turns false when it is gone |
+| `void OnAirdrop( SupplyCrate crate )` | A plane dropped a crate (it is still falling). `crate.WorldPosition` follows it; `crate.IsValid` turns false when it is gone. `crate.FallScale = 5f` makes it fall 5 times faster (10 at most), `crate.Gentle = true` makes it push aside whoever stands under it instead of killing them |
 | `void OnLootSpawned( string table, Vector3 position, List<LootDrop> drops )` | A loot table was rolled, before its box is filled: world crates, airdrops, animals' and mobs' bags, bots' stashes. Change `drops` (each a `LootDrop` with `Item` and `Amount`): remove, add, change. See **Recipes, loot and weather** |
 | `void OnAnimalKilled( string kind, string species, Vector3 position, RustPlayer killer, DamageInfo info )` | An animal, mutant or zombie was killed (stats, bounties). `kind` and `species` as in `CanSpawnAnimal`; a mob of `DefineMob` gives its own name. `killer` is null when it was not a player. In a script, write `RustLegacy.DamageInfo` |
 | `void OnBotKilled( HostileBot bot, RustPlayer killer, DamageInfo info )` | An AI survivor or an NPC was killed. `killer` is null when it was not a player |
@@ -1612,8 +1612,9 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `RunCommand( player, "/shop" )` | Run a plugin's command as this player, with their rights. `false` when no running plugin has it |
 | `Tiles( player )` | The tiles this player sees, from every plugin (Stations lists them) |
 | `SetFly( player, on )` | Fly like an admin (it stops at death). `player.IsFlying` tells the state |
-| `SetPractice( player, on )` | A shooting range: the player's bullets go through people, bots and animals without touching them and only hit things (`SetPropHealth`, `OnPropDamaged`), with a hit marker. Their guns never empty and show ∞, and whoever stands between them and the targets is not drawn on their screen. Over when the plugins restart |
+| `SetPractice( player, on )` | A shooting range: the player's bullets go through people, bots and animals without touching them and only hit things (`SetPropHealth`, `OnPropDamaged`), with a hit marker. Their guns never empty and show ∞, whoever stands between them and the targets is not drawn on their screen, and no prop offers them its E action. Two players at practice neither see nor hear each other: with `SetPropFor`, each has their own targets. Over when the plugins restart |
 | `SetSanta( player, on )` | Father Christmas's suit over what the player wears, seen by everyone. `Holidays` tells whether it is the season on this server (`rl_snow` 2 from 15 December to 6 January, or 1). Over when the plugins restart |
+| `SetOutfit( player, new List<string> { "Kevlar Vest", "my_blue_boots" } )` | Clothes to look at, over what the player really wears: armor pieces by name, your custom ones with their `Dye`, `Tint` or `Material`, seen by everyone. Protection and inventory do not change. An empty list: bare; `null`: their own again. Over when the plugins restart |
 | `SetFrozen( player, on )` | Freeze a player: they cannot walk or jump, they can still look, shoot and talk (jail, AFK check, an admin's freeze). `player.IsFrozen` tells the state. Released when the plugins restart |
 | `SetGhost( player, on )` | A pale, see-through body that nothing hurts and bots ignore: the wait before a fight. What they hold is up to you. Over when they change room and when the plugins restart |
 | `SetItemCooldown( player, "M4", 8f )` | This item stays in their belt for 8 seconds (600 at most): put away if it is in hand, it cannot be taken out, and its icon shows the wait. 0: ready at once |
@@ -3050,6 +3051,7 @@ These work on the props of `SpawnProp` that your own plugin placed:
 | `SetPropUse( prop, "Open" )` | An action on the E key, for a solid prop or an item that floats alone: your plugin gets `OnPropUse`. `""`: none |
 | `SetPropLook( prop, "#ff8800", scale )` | Its tint and its size (0.05 to 20) |
 | `SetPropHealth( prop, 200 )`, `PropHealth( prop )` | Let bullets, blows and explosions damage a solid prop (`OnPropDamaged`); at 0 it goes away. 0 makes it unbreakable again |
+| `SetPropFor( prop, player )` | There for one player only: the others do not see its model, walk and shoot through it. `null`: for everyone again |
 | `MoveProp( prop, position, yaw, seconds, spin, pitch, roll )` | Move it smoothly for everyone: a gate, a lift, a falling meteor. `spin` (optional): it tumbles by that many degrees a second on the way. `pitch` and `roll` (optional): how it is tilted once there, as for `SpawnProp`; give them again to a tilted prop, or it lies flat |
 | `SetPropFire( prop, meters, clings )` | Set it on fire for everyone: flames that wide (0.3 to 20), smoke, sparks and their sound, and a trail behind it while it moves. 0 puts it out. It burns nobody: that is up to your plugin. Add `SetLight` for its glow. `clings` (optional, `true`), for a solid prop on the ground: small fires all over it and on the ground around, embers and burnt ground |
 | `SetPropSmoke( prop, meters )` | Real volumetric smoke that hangs around it, that wide (2 to 60): the sun and its `SetLight` shine through. 0: it clears in ten seconds |
@@ -3397,16 +3399,23 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/plugins/ball.vmdl` | 2.0 × 2.0 × 2.0 m |
 | `models/plugins/flag.vmdl` | 1.1 × 0.4 × 2.2 m |
 | `models/plugins/outpost/arch.vmdl` | 2.2 × 13.6 × 12.2 m |
-| `models/plugins/outpost/balcony.vmdl` | 19.1 × 9.0 × 9.4 m |
-| `models/plugins/outpost/counter.vmdl` | 1.1 × 4.7 × 4.7 m |
+| `models/plugins/outpost/balcony.vmdl` | 19.1 × 10.2 × 9.4 m |
+| `models/plugins/outpost/billboard.vmdl` | 0.6 × 10.7 × 11.3 m |
+| `models/plugins/outpost/counter.vmdl` | 0.7 × 4.2 × 1.0 m |
 | `models/plugins/outpost/deck.vmdl` | 59.8 × 59.8 × 10.2 m |
+| `models/plugins/outpost/desk.vmdl` | 0.7 × 3.4 × 1.0 m |
 | `models/plugins/outpost/lamp.vmdl` | 1.1 × 0.4 × 3.5 m |
 | `models/plugins/outpost/lamp_lit.vmdl` | 0.2 × 0.2 × 0.4 m |
+| `models/plugins/outpost/lane.vmdl` | 4.6 × 7.4 × 4.7 m |
+| `models/plugins/outpost/plinth.vmdl` | 0.9 × 0.9 × 0.3 m |
 | `models/plugins/outpost/podium.vmdl` | 3.0 × 7.4 × 5.0 m |
 | `models/plugins/outpost/portal.vmdl` | 2.1 × 5.8 × 6.1 m |
 | `models/plugins/outpost/portal_glow.vmdl` | 0.0 × 4.0 × 4.2 m |
+| `models/plugins/outpost/post.vmdl` | 0.1 × 0.9 × 1.6 m |
 | `models/plugins/outpost/shelf.vmdl` | 0.8 × 1.2 × 1.7 m |
+| `models/plugins/outpost/stall.vmdl` | 3.7 × 4.8 × 4.3 m |
 | `models/plugins/outpost/target.vmdl` | 0.1 × 1.6 × 7.3 m |
+| `models/plugins/outpost/wardrobe.vmdl` | 1.1 × 2.0 × 2.2 m |
 
 #### Deployables
 

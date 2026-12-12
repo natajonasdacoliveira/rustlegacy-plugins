@@ -117,7 +117,7 @@ enemy on the hill, nobody scores.<br>
 <td valign="top">
 <a href="plugins/FloorIsLava.cs"><img src=".github/assets/screenshots/FloorIsLava.jpg" alt="FloorIsLava"></a>
 
-### 🌋 [FloorIsLava](plugins/FloorIsLava.cs)
+### 🌋 [FloorIsLava](plugins/FloorIsLava.cs) 🆕
 The Floor is Lava: it rises over the island, step by step, and touching it kills. Climb, find crates on the way, be the last one alive. Bots can
 fill a match.<br>
 <code>/lava</code> <code>/lava join</code> <code>/lava leave</code>
@@ -125,7 +125,7 @@ fill a match.<br>
 <td valign="top">
 <a href="plugins/Infection.cs"><img src=".github/assets/screenshots/Infection.jpg" alt="Infection"></a>
 
-### 🦠 [Infection](plugins/Infection.cs)
+### 🦠 [Infection](plugins/Infection.cs) 🆕
 One of you turns into a fast zombie, and whoever it hits becomes one too. Hold out until the end: everyone sees the last survivor through the walls.<br>
 <code>/infection</code> <code>/infection join</code> <code>/infection leave</code>
 </td>
@@ -134,14 +134,14 @@ One of you turns into a fast zombie, and whoever it hits becomes one too. Hold o
 <td valign="top">
 <a href="plugins/AnimalHunt.cs"><img src=".github/assets/screenshots/AnimalHunt.jpg" alt="AnimalHunt"></a>
 
-### 🐻 [AnimalHunt](plugins/AnimalHunt.cs)
+### 🐻 [AnimalHunt](plugins/AnimalHunt.cs) 🆕
 Half of you are animals, from the chicken to the bear, among real ones; the others hunt them with a rifle, and the two sides swap every round. One life each.<br>
 <code>/animalhunt</code> <code>/animalhunt join</code> <code>/animalhunt leave</code>
 </td>
 <td valign="top">
 <a href="plugins/RaidTraining.cs"><img src=".github/assets/screenshots/RaidTraining.jpg" alt="RaidTraining"></a>
 
-### 🧨 [RaidTraining](plugins/RaidTraining.cs)
+### 🧨 [RaidTraining](plugins/RaidTraining.cs) 🆕
 Learn to raid against the clock: a ready-made metal base, small, medium or large, C4 and grenades given, and the loot to
 reach past its armed defenders. Best times and fewest explosives for each base, alone or as a team.<br>
 <code>/raidtraining</code> <code>/raidtraining retry</code> <code>/raidtraining top</code> <code>/raidtraining leave</code>
@@ -151,7 +151,7 @@ reach past its armed defenders. Best times and fewest explosives for each base, 
 <td valign="top">
 <a href="plugins/TTT.cs"><img src=".github/assets/screenshots/TTT.jpg" alt="TTT"></a>
 
-### 🎭 [TTT](plugins/TTT.cs)
+### 🎭 [TTT](plugins/TTT.cs) 🆕
 Trouble in Terrorist Town: one of you is not what they say. Find a weapon, examine the bodies, and find the traitor before they kill everyone. Bots
 fill the match, so you can play alone.<br>
 <code>/ttt</code> <code>/ttt join</code> <code>/ttt role</code> <code>/ttt leave</code>
@@ -159,7 +159,7 @@ fill the match, so you can play alone.<br>
 <td valign="top">
 <a href="plugins/Murder.cs"><img src=".github/assets/screenshots/Murder.jpg" alt="Murder"></a>
 
-### 🔪 [Murder](plugins/Murder.cs)
+### 🔪 [Murder](plugins/Murder.cs) 🆕
 One of you hides a hatchet, another has the only gun, and nobody knows who is who. Find 5 clues to get a gun, or stay alive.
 Bots fill the match, so you can play alone.<br>
 <code>/murder</code> <code>/murder join</code> <code>/murder role</code> <code>/murder leave</code>
@@ -169,14 +169,14 @@ Bots fill the match, so you can play alone.<br>
 <td valign="top">
 <a href="plugins/CatamountLeague.cs"><img src=".github/assets/screenshots/CatamountLeague.jpg" alt="CatamountLeague"></a>
 
-### ⚽ [CatamountLeague](plugins/CatamountLeague.cs)
+### ⚽ [CatamountLeague](plugins/CatamountLeague.cs) 🆕
 Football in cars, Red against Blue, 1v1 to 4v4, in a glass stadium: jump, boost on the pads, turn in the air and push the ball into the other goal, first to 5. Bots play with and against you; without them, a goal challenge alone in 90 seconds.<br>
 <code>/ball</code> <code>/ball join</code> <code>/ball leave</code> <code>/ball top</code>
 </td>
 <td valign="top">
 <a href="plugins/Party.cs"><img src=".github/assets/screenshots/Party.jpg" alt="Party"></a>
 
-### 🎉 [Party](plugins/Party.cs)
+### 🎉 [Party](plugins/Party.cs) 🆕
 An evening of mini-games: the party votes for each round, plays it together and scores a point for each player beaten. The
 final ranking after the last round.<br>
 <code>/party</code> <code>/party join</code> <code>/party start</code> <code>/party leave</code>
@@ -187,7 +187,7 @@ final ranking after the last round.<br>
 
 <a href="plugins/Parkour.cs"><img src=".github/assets/screenshots/Parkour.jpg" alt="Parkour"></a>
 
-### 🧗 [Parkour](plugins/Parkour.cs)
+### 🧗 [Parkour](plugins/Parkour.cs) 🆕
 Jump courses against the clock. An admin draws them by walking: a start, up to 40 checkpoints, a finish. Fall, and go back to your
 last checkpoint; the five best times are on a board at the start.<br>
 <code>/parkour</code> <code>/parkour back</code> · <code>/parkour new</code> <code>/parkour point</code> <code>/parkour finish</code> (admins)
@@ -404,14 +404,14 @@ Vote to skip the night, stop the rain or kick a player, with live counts on scre
 <td valign="top">
 <a href="plugins/AutoSplitter.cs"><img src=".github/assets/screenshots/AutoSplitter.jpg" alt="AutoSplitter"></a>
 
-### 🔀 [AutoSplitter](plugins/AutoSplitter.cs)
+### 🔀 [AutoSplitter](plugins/AutoSplitter.cs) 🆕
 Wood and ore put in a furnace spread over its slots, with room left for what comes out. Each player turns it on or off.<br>
 <code>/autosplitter</code>
 </td>
 <td valign="top">
 <a href="plugins/Spray.cs"><img src=".github/assets/screenshots/Spray.jpg" alt="Spray"></a>
 
-### 🎨 [Spray](plugins/Spray.cs)
+### 🎨 [Spray](plugins/Spray.cs) 🆕
 Tags on walls, floors and rocks, among the pictures the server owner lists. Admins see whose a tag is and remove it.<br>
 <code>/spray</code> · button, key 1
 </td>
@@ -518,7 +518,7 @@ No grass for anyone while it runs: nobody hides in it, nobody gains by turning i
 <td valign="top">
 <a href="plugins/Skinner.cs"><img src=".github/assets/screenshots/Skinner.jpg" alt="Skinner"></a>
 
-### 🎨 [Skinner](plugins/Skinner.cs)
+### 🎨 [Skinner](plugins/Skinner.cs) 🆕
 Another look for the weapon in your hand: gold, diamond or your own pictures. See it in first person, on you or turning,
 then put it on; wear, rounds and accessories stay.<br>
 <code>/skin</code>
@@ -528,7 +528,7 @@ then put it on; wear, rounds and accessories stay.<br>
 <td valign="top">
 <a href="plugins/Dungeon.cs"><img src=".github/assets/screenshots/Dungeon.jpg" alt="Dungeon"></a>
 
-### 🚪 [Dungeon](plugins/Dungeon.cs)
+### 🚪 [Dungeon](plugins/Dungeon.cs) 🆕
 Every hour or so a portal opens on the island. Go in with your own things and whoever comes along: three waves of mobs, then
 the Warden, and a chest for the survivors. Dying inside costs you the reward, nothing else.<br>
 <code>/dungeon</code> <code>/dungeon leave</code> · <code>/dungeon open</code> <code>/dungeon here</code> <code>/dungeon stop</code> (admins)
@@ -536,7 +536,7 @@ the Warden, and a chest for the survivors. Dying inside costs you the reward, no
 <td valign="top">
 <a href="plugins/Archipelago.cs"><img src=".github/assets/screenshots/Archipelago.jpg" alt="Archipelago"></a>
 
-### 🌐 [Archipelago](plugins/Archipelago.cs)
+### 🌐 [Archipelago](plugins/Archipelago.cs) 🆕
 Play your world as one slot of an [Archipelago](https://archipelago.gg) multiworld, alone or with friends in a lobby. Your
 recipes are hidden in other games. Four paths to buy with a common pot send those games their items, and a vault ends it all.<br>
 <code>/ap</code> <code>/ap hint</code> · <code>/ap archipelago.gg:12345 YourSlot</code> (admins)
@@ -625,7 +625,7 @@ walk in. A board shows who won the most matches.<br>
 <td valign="top">
 <a href="plugins/MapMaker.cs"><img src=".github/assets/screenshots/MapMaker.jpg" alt="MapMaker"></a>
 
-### 🏗️ [MapMaker](plugins/MapMaker.cs)
+### 🏗️ [MapMaker](plugins/MapMaker.cs) 🆕
 Build an arena, a flag map or a race track in the game, object by object, and save it: one file that you can share with another server.<br>
 <code>/mapmaker</code>
 </td>

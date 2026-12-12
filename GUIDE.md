@@ -3346,8 +3346,8 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/legacy/catamount/catamount_wreck.vmdl` | 5.4 × 2.3 × 1.4 m |
 | `models/legacy/catamount/catamount_wreck_open.vmdl` | 5.4 × 2.3 × 1.4 m |
 | `models/legacy/catamount/catamount_wreck_wheel.vmdl` | 0.8 × 0.3 × 0.8 m |
-| `models/legacy/christmas/sleigh.vmdl` | 10.5 × 59.2 × 15.5 m |
-| `models/legacy/christmas/trimmings.vmdl` | 2.4 × 2.4 × 2.4 m |
+| `models/legacy/christmas/sleigh.vmdl` | 10.3 × 59.2 × 15.5 m |
+| `models/legacy/christmas/trimmings.vmdl` | 2.4 × 2.3 × 3.2 m |
 | `models/legacy/debris/metal_debris.vmdl` | 0.7 × 1.3 × 0.2 m |
 | `models/legacy/debris/wood_debris.vmdl` | 0.7 × 1.3 × 0.2 m |
 | `models/legacy/genericitempickup/genericitempickup.vmdl` | 0.4 × 0.4 × 0.4 m |

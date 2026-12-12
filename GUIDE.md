@@ -2823,7 +2823,7 @@ var car = SpawnVehicle( "Rally", position, yaw );
 | `Vehicles` | Every car in the world, the game's and the plugins' |
 | `RemoveVehicle( vehicle )` | Remove a car, any car, without a wreck. Everyone in it gets out first |
 | `WorldVehicles( spawn )` | How your vehicle is kept in the world (`PluginWorldVehicle`, below) instead of the default (3 along the road, damaged, a little fuel, back after `rl_vehicle_respawn`): placed at the start, a lost one back after its delay. `Count` is only a default: the host's count in game settings > Vehicles wins, 0 included. A new call for the same `Vehicle` replaces its entry, `Count = 0` keeps none unless the host sets a count. When the plugin stops, the ones already out stay and no more come. Without an entry, none in Vanilla; with one, Vanilla does not stop them: decide with `IsVanilla`. A vehicle whose `Category` is "Boat" is only placed by its entry |
-| `IsVanilla` | `true` when the server started from Vanilla 2015, `false` from Legacy+ |
+| `IsVanilla` | `true` when the server started from Vanilla 2015, `false` from Legacy+ or Modded |
 
 | `PluginVehicle` | |
 | --- | --- |

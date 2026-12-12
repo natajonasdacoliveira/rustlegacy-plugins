@@ -3162,7 +3162,7 @@ hangar: the same helper.
 
 | `PluginPoster` | |
 | --- | --- |
-| `Image` | An https picture from one of the [allowed sites](#images), up to 2048 pixels a side, or a `.png` or `.jpg` of the game or of an addon (`"ui/side/m4_white.png"`). Each player's game checks the address |
+| `Image` | An https picture from one of the [allowed sites](#images), up to 2048 pixels a side, or a `.png`, `.jpg` or `.svg` of the game or of an addon (`"ui/side/m4_white.png"`). Each player's game checks the address |
 | `Width`, `Height` | Meters (1, up to 30). Without a `Height` it keeps the picture's proportions |
 | `Turn` | Degrees, clockwise |
 | `Color`, `Opacity` | Multiplied to the picture (`"#ffffff"`): a white one takes that color; 0 to 1 (1) |

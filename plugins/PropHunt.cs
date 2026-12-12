@@ -1,5 +1,5 @@
 // PropHunt: hide as a barrel, a crate or a stack of tires while the hunters look for you, /prophunt to play. One hunter for four
-// players, blind while the others hide. Every shot costs a hunter health, a hit gives it back and more. Roles change each round,
+// players, blind while the others hide. A missed shot costs a hunter health, a hit gives some back. Roles change each round,
 // and who is out watches the others until then.
 // Bots can fill a match: hidden ones stand still and sometimes move, hunters search the props one by one and make mistakes. With them one
 // player is enough.
@@ -47,7 +47,7 @@ public class PropHuntConfig
 	public float HeartMeters { get; set; } = 12f;
 	public string Gun { get; set; } = "MP5A4";
 	public string Ammo { get; set; } = "9mm Ammo";
-	/// <summary>Health a shot costs the hunter, and what a hit gives back.</summary>
+	/// <summary>Health a missed shot costs the hunter, and what a hit gives back.</summary>
 	public float ShotCost { get; set; } = 3f;
 	public float HitGain { get; set; } = 12f;
 	/// <summary>What people hide as, when the scenes have some: models of the game about as big as a player, whose hitboxes stay inside.</summary>
@@ -100,6 +100,8 @@ public class PropHuntPlayer
 	public HostileBot Body { get; set; }
 	/// <summary>RealTime until which the bots know this prop is someone.</summary>
 	public float SeenUntil { get; set; }
+	/// <summary>RealTime of the last hit on someone hidden: that shot is free.</summary>
+	public float HitAt { get; set; } = -1f;
 	/// <summary>Where it was a second ago: a prop that moves is seen.</summary>
 	public Vector3 Last { get; set; }
 	/// <summary>A hidden bot: RealTime it changes place. A bot hunter: RealTime it has looked enough at Suspect.</summary>
@@ -781,10 +783,11 @@ public class PropHunt : RustPlugin
 		Fell( m, m.Bots[bot.PluginName], info );
 	}
 
-	/// <summary>A hunter hits a hidden one: that pays for the shots.</summary>
+	/// <summary>A hunter hits a hidden one: that shot costs nothing, and pays for missed ones.</summary>
 	bool Hits( PropHuntPlayer by, PropHuntPlayer victim )
 	{
 		if ( by == null || !by.Hunter || by.Out || victim.Hunter || victim.Out ) return false;
+		by.HitAt = RealTime.Now;
 		if ( by.P != null ) by.P.Health = Math.Min( by.P.MaxHealth, by.P.Health + _config.HitGain );
 		victim.SeenUntil = RealTime.Now + 10f;
 		return true;
@@ -1046,12 +1049,14 @@ public class PropHunt : RustPlugin
 		return Hits( FighterOf( m, info.Attacker ), v );
 	}
 
-	/// <summary>Paid a moment later: the hit of a last shot counts first.</summary>
+	/// <summary>A missed shot is paid a moment later, once it is known that it hit no one.</summary>
 	public override void OnAttack( RustPlayer player, ItemDefinition item )
 	{
 		var m = MatchOf( player );
 		if ( m == null || m.State != "hunt" || !m.In[player.SteamId].Hunter ) return;
-		After( 0.1f, () => { if ( MatchOf( player ) == m && m.State == "hunt" && !player.IsDead ) player.TakeDamage( new RustLegacy.DamageInfo( _config.ShotCost, RustLegacy.DamageType.Generic ) ); } );
+		var f = m.In[player.SteamId];
+		var shot = RealTime.Now;
+		After( 0.1f, () => { if ( MatchOf( player ) == m && m.State == "hunt" && !player.IsDead && f.HitAt < shot - 0.05f ) player.TakeDamage( new RustLegacy.DamageInfo( _config.ShotCost, RustLegacy.DamageType.Generic ) ); } );
 	}
 
 	/// <summary>Out until the next round: the game makes them a watcher 2 seconds later.</summary>

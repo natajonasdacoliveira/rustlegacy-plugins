@@ -561,7 +561,7 @@ disconnect and after a crash.
 - The hunters wait far from the field, blind and frozen, for 25 seconds while the others hide as a barrel, a stack of tires, a crate or a furnace.
 - Hidden players can change prop 3 times a round (a button in the inventory too), and make a noise every 30 seconds.
 - A hidden player hears their heart when a hunter comes within 12 m, twice as fast within 6 m. Nobody else hears it.
-- Each shot costs a hunter 3 health, a hit gives 12 back. A hunter at 0 is out of the round.
+- A missed shot costs a hunter 3 health, a hit costs nothing and gives 12 back. A hunter at 0 is out of the round.
 - Bots hide and hunt too, up to the number the creator picks (`Bots`, 8 by default, `MaxBots`). Everyone sees the grass, whatever their options.
 - Between two rounds, whoever was not found is outlined for everyone.
 - 1 point for each player found, 2 for each round survived. The scoreboard opens at the end.
@@ -3309,9 +3309,12 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/plugins/flag.vmdl` | 1.1 × 0.4 × 2.2 m |
 | `models/plugins/outpost/arch.vmdl` | 2.1 × 13.6 × 12.2 m |
 | `models/plugins/outpost/balcony.vmdl` | 19.1 × 9.0 × 9.4 m |
+| `models/plugins/outpost/counter.vmdl` | 1.1 × 4.7 × 4.7 m |
 | `models/plugins/outpost/deck.vmdl` | 59.8 × 59.8 × 10.2 m |
+| `models/plugins/outpost/podium.vmdl` | 3.0 × 7.4 × 5.0 m |
 | `models/plugins/outpost/portal.vmdl` | 2.1 × 5.8 × 6.1 m |
 | `models/plugins/outpost/portal_glow.vmdl` | 0.0 × 4.0 × 4.2 m |
+| `models/plugins/outpost/target.vmdl` | 0.1 × 1.6 × 7.3 m |
 
 #### Deployables
 

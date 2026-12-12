@@ -171,7 +171,7 @@ public class RaidTraining : RustPlugin
 	const string Gold = "#ffd200";
 	const string C4 = "Explosive Charge";
 	/// <summary>Seconds a finished raid waits for another try.</summary>
-	const float IdleSeconds = 120f;
+	const float IdleSeconds = 20f;
 	/// <summary>Seconds without a scratch after coming back.</summary>
 	const float SafeSeconds = 4f;
 	/// <summary>Defenders alive at once in all the raids together, those of the loot rooms on top of it.</summary>

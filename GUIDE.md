@@ -612,7 +612,7 @@ are put aside while you play and given back at the end, when you leave, when you
 - Against them you also get an MP5A4, leather armor and medkits. A kill takes 5 seconds off the clock and gives a medkit, a death adds 15.
 - Who creates the raid can do without defenders: the base alone, with its own best times.
 - A death costs time only: back to the start, with the explosives you had left. After 15 minutes the raid is lost.
-- "Start again" (plugin key 4, **N**) puts up a new base at once. At the end, the window has the three bases to go again.
+- "Start again" (plugin key 4, **N**) puts up a new base at once. At the end, the window has the three bases to go again, for 20 seconds.
 - For each base, two rankings kept by team: the best times, with the explosives they took, and the fewest explosives. A private raid does not count.
 
 Admins: `/raidtraining stop` ends the raid they are in or watch, else all of them.

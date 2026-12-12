@@ -215,7 +215,7 @@ public class Horde : RustPlugin
 
 	void Define( string name, string from, float health, float damage, float speed, float scale, string tint )
 	{
-		var mob = new PluginMob { Name = name, Base = from, Health = health, Damage = damage, Speed = speed, Scale = scale, Tint = tint, Aggressive = "yes" };
+		var mob = new PluginMob { Name = name, Base = from, Health = health, Damage = damage, Speed = speed, Scale = scale, Tint = tint, Aggressive = "yes", Relentless = true };
 		mob.Loot.Add( new PluginMobLoot { Item = "Cloth", Min = 0, Max = 0 } );   // nothing to butcher
 		DefineMob( mob );
 	}

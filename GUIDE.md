@@ -2700,6 +2700,7 @@ var animal = SpawnMob( "Alpha Wolf", position );
 | `Health`, `Damage` | 0: the base's |
 | `Speed`, `Scale` | Multipliers, 1 = the base's |
 | `Aggressive` | `"yes"` hunts players, `"no"` flees, empty: as its base |
+| `Relentless` | `true`: it is always after the nearest player of its room, however far, and never gives up or flees (Horde's zombies). `false` by default |
 | `Tint` | A colour on its skin, `"#rrggbb"` |
 | `Loot` | What butchering it gives (`PluginMobLoot`: `Item`, `Min`, `Max`); empty: the base's |
 
@@ -3395,7 +3396,7 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/plugins/archipelago_vault.vmdl` | 12.7 × 12.7 × 8.6 m |
 | `models/plugins/ball.vmdl` | 2.0 × 2.0 × 2.0 m |
 | `models/plugins/flag.vmdl` | 1.1 × 0.4 × 2.2 m |
-| `models/plugins/outpost/arch.vmdl` | 2.1 × 13.6 × 12.2 m |
+| `models/plugins/outpost/arch.vmdl` | 2.2 × 13.6 × 12.2 m |
 | `models/plugins/outpost/balcony.vmdl` | 19.1 × 9.0 × 9.4 m |
 | `models/plugins/outpost/counter.vmdl` | 1.1 × 4.7 × 4.7 m |
 | `models/plugins/outpost/deck.vmdl` | 59.8 × 59.8 × 10.2 m |

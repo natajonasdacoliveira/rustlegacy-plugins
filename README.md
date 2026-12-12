@@ -185,6 +185,8 @@ final ranking after the last round.<br>
 <tr>
 <td valign="top">
 
+<a href="plugins/Parkour.cs"><img src=".github/assets/screenshots/Parkour.jpg" alt="Parkour"></a>
+
 ### 🧗 [Parkour](plugins/Parkour.cs)
 Jump courses against the clock. An admin draws them by walking: a start, up to 40 checkpoints, a finish. Fall, and go back to your
 last checkpoint; the five best times are on a board at the start.<br>

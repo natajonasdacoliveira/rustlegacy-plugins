@@ -1,6 +1,7 @@
 // CatamountLeague: football in cars, Red against Blue, 1 against 1 to 4 against 4. /ball opens the Games window: join a match, watch one, or create
-// yours. You are at the wheel at once. Alone, the goal challenge: as many goals as you can in 90 seconds, from your first touch of the ball, your
-// best score is kept. The match starts 20 seconds after there is someone on each side.
+// yours. You are at the wheel at once. Bots fill both teams at the kick-off and leave their seat to who joins: one keeps the goal, the others go for the
+// ball. Without bots, alone, the goal challenge: as many goals as you can in 90 seconds, from your first touch of the ball, your best score is kept.
+// The match starts 20 seconds after there is someone on each side, 5 when there is nobody else to wait for. Goals and wins against bots alone do not rank.
 // 3, 2, 1, GO, then push the ball into the other goal. First to 5 goals, or the best score after 5 minutes; a draw goes on until the next goal.
 // The last one who touched the ball scores. After a goal everyone goes back to their side. A car on its roof or stuck for 3 seconds is put
 // back on its wheels, a ball that leaves the pitch comes back to the centre. The foot of the walls is sloped: the ball rolls back to the field.
@@ -24,6 +25,12 @@ public class CatamountLeagueConfig
 	public int MatchMinutes { get; set; } = 5;
 	/// <summary>Players on each side at most, 1 to 4.</summary>
 	public int TeamSize { get; set; } = 4;
+	/// <summary>Bots fill each side up to this many cars, and leave as players come in; who creates a match can change it. 0: no bots.</summary>
+	public int Bots { get; set; } = 4;
+	/// <summary>Bots in all the matches together.</summary>
+	public int MaxBots { get; set; } = 16;
+	/// <summary>"Easy", "Normal" or "Hard": how fast the bots dare to drive, and how well they aim. Who creates a match can change it.</summary>
+	public string BotSkill { get; set; } = "Normal";
 	/// <summary>Practice left once there is a player on each side; 5 at most when the match is full.</summary>
 	public float StartSeconds { get; set; } = 20f;
 	/// <summary>After a draw the next goal wins; none in that time: it stays a draw.</summary>
@@ -50,9 +57,17 @@ public class CatamountLeagueBlock
 	public string Color { get; set; } = "";
 }
 
+/// <summary>A player or a bot of the match.</summary>
 public class CatamountLeaguePlayer
 {
+	/// <summary>Null for a bot.</summary>
 	public RustPlayer P { get; set; }
+	/// <summary>A bot's name, "" for a player.</summary>
+	public string Bot { get; set; } = "";
+	public HostileBot Body { get; set; }
+	/// <summary>A bot: how far from the middle of the goal it aims, in meters, and the RealTime it aims again.</summary>
+	public float Miss { get; set; }
+	public float MissAt { get; set; }
 	public string Team { get; set; } = "";
 	public int Goals { get; set; }
 	public Vehicle Car { get; set; }
@@ -83,6 +98,11 @@ public class CatamountLeagueMatch
 	/// <summary>Seconds before GO.</summary>
 	public int Count { get; set; }
 	public Dictionary<string, CatamountLeaguePlayer> In { get; set; } = new Dictionary<string, CatamountLeaguePlayer>();
+	public List<CatamountLeaguePlayer> Bots { get; set; } = new List<CatamountLeaguePlayer>();
+	/// <summary>Bots fill each side up to this many cars.</summary>
+	public int Fill { get; set; }
+	/// <summary>Of the bots: its place in the plugin's list.</summary>
+	public int Skill { get; set; }
 	public PluginTeam Red { get; set; }
 	public PluginTeam Blue { get; set; }
 	public PluginZone RedGoal { get; set; }
@@ -92,7 +112,7 @@ public class CatamountLeagueMatch
 	public GameObject Ball { get; set; }
 	/// <summary>The ball's velocity at the last look, in meters per second.</summary>
 	public Vector3 Speed { get; set; }
-	/// <summary>Who touched the ball last; they may have left since.</summary>
+	/// <summary>Who touched the ball last, a SteamID or the name of a bot; they may have left since.</summary>
 	public string LastId { get; set; } = "";
 	public string LastName { get; set; } = "";
 	public string LastTeam { get; set; } = "";
@@ -136,7 +156,18 @@ public class CatamountLeague : RustPlugin
 	static readonly float[] NextX = new float[] { 0f, 6f, 6f, 12f, 0f, 0f };
 	static readonly float[] NextY = new float[] { 0f, 10f, -10f, 0f, 15f, -15f };
 
-	public override string Description => "Football in cars, Red against Blue, 1v1 to 4v4; alone, a goal challenge against the clock. /ball";
+	/// <summary>A short fanfare, for goals that come every few seconds; the foghorn of a hockey rink, 4 seconds, for those of a match.</summary>
+	const string PracticeSound = "plugin_streak_2";
+	const string GoalSound = "plugin_horn";
+	readonly List<string> _names = new List<string> { "Bones", "Rusty", "Viper", "Gravel", "Moose", "Ghost", "Dagger", "Tank" };
+	readonly List<string> _skills = new List<string> { "Easy", "Normal", "Hard" };
+	/// <summary>Of a bot, by skill: share of the top speed it dares, meters it may miss the middle of the goal by (7.5: the post), share of the ball's
+	/// way it foresees.</summary>
+	static readonly float[] Paces = new float[] { 0.5f, 0.72f, 1f };
+	static readonly float[] Misses = new float[] { 10f, 6f, 2f };
+	static readonly float[] Foresees = new float[] { 0.2f, 0.6f, 1f };
+
+	public override string Description => "Football in cars, Red against Blue, 1v1 to 4v4, with and against bots; alone, a goal challenge against the clock. /ball";
 
 	CatamountLeagueConfig _config;
 	CatamountLeagueData _data;
@@ -161,6 +192,8 @@ public class CatamountLeague : RustPlugin
 	{
 		_config = LoadConfig<CatamountLeagueConfig>();
 		_config.TeamSize = Math.Clamp( _config.TeamSize, 1, StartX.Length );
+		_config.Bots = Math.Clamp( _config.Bots, 0, _config.TeamSize );
+		if ( !_skills.Contains( _config.BotSkill ) ) _config.BotSkill = "Normal";
 		_data = LoadData<CatamountLeagueData>();
 		foreach ( var team in new string[] { "Red", "Blue" } )
 		{
@@ -204,12 +237,34 @@ public class CatamountLeague : RustPlugin
 		return all;
 	}
 
+	/// <summary>The players of a team; Members: with its bots.</summary>
 	int SizeOf( CatamountLeagueMatch m, string team )
 	{
 		var n = 0;
 		foreach ( var f in m.In.Values ) if ( f.Team == team ) n++;
 		return n;
 	}
+
+	int Members( CatamountLeagueMatch m, string team )
+	{
+		var n = SizeOf( m, team );
+		foreach ( var f in m.Bots ) if ( f.Team == team ) n++;
+		return n;
+	}
+
+	/// <summary>Players and bots.</summary>
+	List<CatamountLeaguePlayer> All( CatamountLeagueMatch m )
+	{
+		var list = new List<CatamountLeaguePlayer>( m.In.Values );
+		list.AddRange( m.Bots );
+		return list;
+	}
+
+	string NameOf( CatamountLeaguePlayer f ) => f.P != null ? f.P.DisplayName : f.Bot;
+	/// <summary>In practice, and nobody to wait for: the goal challenge.</summary>
+	bool Alone( CatamountLeagueMatch m ) => m.State == "practice" && m.In.Count == 1 && m.Fill == 0;
+	/// <summary>Bots on one side and no player: a friendly, out of the rankings.</summary>
+	bool OnlyBots( CatamountLeagueMatch m, string team ) => m.Bots.Count > 0 && SizeOf( m, team ) == 0;
 
 	void Tell( CatamountLeagueMatch m, string title, string text, string color, float seconds, string sound )
 	{
@@ -225,11 +280,13 @@ public class CatamountLeague : RustPlugin
 		fields.Add( new PluginMenuField { Id = "size", Label = "Players on each side", Type = "slider", Min = 1f, Max = StartX.Length, Value = _config.TeamSize.ToString() } );
 		fields.Add( new PluginMenuField { Id = "goals", Label = "Goals to win", Type = "slider", Min = 1f, Max = Math.Max( 10f, _config.GoalsToWin ), Value = _config.GoalsToWin.ToString() } );
 		fields.Add( new PluginMenuField { Id = "minutes", Label = "Minutes", Type = "slider", Min = 1f, Max = Math.Max( 20f, _config.MatchMinutes ), Value = _config.MatchMinutes.ToString() } );
+		fields.Add( new PluginMenuField { Id = "bots", Label = "Bots", Hint = "They fill each side up to this many cars. 0 and alone: the goal challenge", Type = "slider", Min = 0f, Max = _config.TeamSize, Value = _config.Bots.ToString() } );
+		fields.Add( new PluginMenuField { Id = "skill", Label = "Bot level", Type = "choice", Value = _config.BotSkill, Options = new List<string>( _skills ) } );
 		fields.AddRange( SkyFields() );
 		ListGame( new PluginGameInfo
 		{
 			Title = "Catamount League", Command = "ball", Icon = "sports_soccer", Color = Accent, Description = "Push the ball into the other goal with your car. You lose nothing, and come back where you were.",
-			PlayersCreate = _config.PlayersCreate, MaxMatches = _config.MaxMatches, Fields = fields, MinPlayers = 2, MaxPlayers = _config.TeamSize * 2,
+			PlayersCreate = _config.PlayersCreate, MaxMatches = _config.MaxMatches, Fields = fields, MinPlayers = _config.Bots > 0 ? 1 : 2, MaxPlayers = _config.TeamSize * 2,
 			Pages = new List<PluginTile>
 			{
 				new PluginTile { Label = "Best players", Icon = "emoji_events", Command = "/ball top" },
@@ -243,7 +300,7 @@ public class CatamountLeague : RustPlugin
 	{
 		var list = new List<PluginMatch>();
 		foreach ( var m in _matches )
-			list.Add( new PluginMatch { Id = m.Id, Mode = $"First to {m.GoalsToWin}", State = m.State == "practice" ? "practice" : ScoreOf( m ) + (m.Golden ? ", golden goal" : ""),
+			list.Add( new PluginMatch { Id = m.Id, Mode = $"First to {m.GoalsToWin}", State = m.State == "practice" ? "practice" : ScoreOf( m ) + (m.Golden ? ", golden goal" : "") + (m.Bots.Count == 0 ? "" : m.Bots.Count == 1 ? ", 1 bot" : $", {m.Bots.Count} bots"),
 				Players = m.In.Count, MaxPlayers = m.TeamSize * 2, Closed = m.State == "over", Private = m.Private, Inside = MatchOf( player ) == m, Room = m.Room } );
 		return list;
 	}
@@ -262,8 +319,12 @@ public class CatamountLeague : RustPlugin
 		string size = options["size"];   // typed words: the script engine wants them for an out argument
 		string goals = options["goals"];
 		string minutes = options["minutes"];
+		string bots = options["bots"];
 		int n;
 		if ( int.TryParse( size, out n ) ) m.TeamSize = n;
+		m.Fill = int.TryParse( bots, out n ) ? n : _config.Bots;
+		m.Fill = Math.Clamp( m.Fill, 0, m.TeamSize );
+		m.Skill = _skills.IndexOf( _skills.Contains( options["skill"] ) ? options["skill"] : _config.BotSkill );
 		if ( int.TryParse( goals, out n ) ) m.GoalsToWin = n;
 		if ( int.TryParse( minutes, out n ) ) m.Left = n * 60f;
 		m.Room = CreateRoom( $"Catamount League {m.Id}" );
@@ -452,6 +513,7 @@ public class CatamountLeague : RustPlugin
 		m.Red = m.Room.AddTeam( "Red", ColorOf( "Red" ) );
 		m.Blue = m.Room.AddTeam( "Blue", ColorOf( "Blue" ) );
 		m.Ball = m.Room.SpawnBall( BallModel, InWorld( m, Vector3.Up * BallRadius ) );
+		m.Ball.Tags.Add( "projectile" );   // a bot's car drives round whatever it sees ahead, but not round this: only traces read the tag, the ball stays solid
 	}
 
 	/// <summary>From 1 m behind the line: the whole ball is in.</summary>
@@ -499,9 +561,9 @@ public class CatamountLeague : RustPlugin
 		var jump = (speed - m.Speed + Vector3.Up * 0.98f).Length;   // 0.98: what gravity took since the last look
 		CatamountLeaguePlayer by = null;
 		var nearest = 0f;
-		foreach ( var f in m.In.Values )
+		foreach ( var f in All( m ) )
 		{
-			if ( f.Car == null || !f.Car.IsValid() || f.P.DrivingVehicle != f.Car ) continue;
+			if ( f.Car == null || !f.Car.IsValid() || (f.P != null && f.P.DrivingVehicle != f.Car) ) continue;
 			var gap = Gap( f.Car, m.Ball.WorldPosition );
 			var reach = jump > 1.5f ? 0.5f + (speed.Length + f.Car.SpeedKmh / 3.6f) * 0.1f : 0.2f;
 			if ( gap > reach || (by != null && gap >= nearest) ) continue;
@@ -509,8 +571,8 @@ public class CatamountLeague : RustPlugin
 			nearest = gap;
 		}
 		if ( by == null ) return;
-		m.LastId = by.P.SteamId;
-		m.LastName = by.P.DisplayName;
+		m.LastId = by.P != null ? by.P.SteamId : by.Bot;
+		m.LastName = NameOf( by );
 		m.LastTeam = by.Team;
 		if ( jump < 4f ) return;
 		m.HitCar = (int)(by.Car.SpeedKmh + 0.5f);
@@ -542,7 +604,7 @@ public class CatamountLeague : RustPlugin
 			if ( RealTime.Now >= m.BackAt ) PutBall( m, new Vector3( NextX[next], NextY[next], BallRadius ) );
 			return;
 		}
-		if ( !running && !m.Loose && m.In.Count == 1 && m.LastId != "" )
+		if ( !running && !m.Loose && Alone( m ) && m.LastId != "" )
 		{
 			m.RunGoals = 0;
 			m.RunEnds = RealTime.Now + ChallengeSeconds;
@@ -552,10 +614,10 @@ public class CatamountLeague : RustPlugin
 		var red = m.RedGoal.Contains( m.Ball.WorldPosition );
 		if ( !red && !m.BlueGoal.Contains( m.Ball.WorldPosition ) ) return;
 		m.BackAt = RealTime.Now + (running ? 1f : 2f);
-		if ( !running ) { Tell( m, "Goal", m.LastName, Accent, 2f, "plugin_cheer" ); return; }
+		if ( !running ) { Tell( m, "Goal", m.LastName, Accent, 2f, PracticeSound ); return; }
 		var own = SizeOf( m, red ? "Red" : "Blue" ) > 0;
 		if ( !own ) m.RunGoals++;
-		Tell( m, own ? "Your own goal" : m.RunGoals == 1 ? "1 goal" : $"{m.RunGoals} goals", own ? "It does not count" : "", own ? "#ff9030" : Accent, 1.5f, own ? "plugin_lose" : "plugin_cheer" );
+		Tell( m, own ? "Your own goal" : m.RunGoals == 1 ? "1 goal" : $"{m.RunGoals} goals", own ? "It does not count" : "", own ? "#ff9030" : Accent, 1.5f, own ? "plugin_lose" : PracticeSound );
 	}
 
 	/// <summary>Once a second while a challenge runs.</summary>
@@ -586,8 +648,8 @@ public class CatamountLeague : RustPlugin
 		var own = m.LastTeam == Other( team );
 		if ( m.LastId != "" && !own )
 		{
-			if ( m.In.ContainsKey( m.LastId ) ) m.In[m.LastId].Goals++;
-			if ( !m.Private )
+			foreach ( var f in All( m ) ) if ( (f.P != null ? f.P.SteamId : f.Bot) == m.LastId ) f.Goals++;
+			if ( !m.Private && !OnlyBots( m, Other( team ) ) && _data.Names.ContainsKey( m.LastId ) )   // a player: no bot has its name there
 			{
 				_data.Goals[m.LastId] = Count( _data.Goals, m.LastId ) + 1;
 				SaveData( _data );
@@ -598,7 +660,7 @@ public class CatamountLeague : RustPlugin
 		m.Left = Math.Max( 1f, m.Until - RealTime.Now );
 		m.State = "goal";
 		m.Until = RealTime.Now + 4f;
-		Tell( m, $"Goal for {team}, {ScoreOf( m )}", text, ColorOf( team ), 4f, "plugin_cheer" );
+		Tell( m, $"Goal for {team}, {ScoreOf( m )}", text, ColorOf( team ), 4f, GoalSound );
 	}
 
 	// ------------------------------------------------------------------ the cars
@@ -619,7 +681,7 @@ public class CatamountLeague : RustPlugin
 			at = i == 0 ? near : near + Rotation.FromYaw( i * 45f ).Forward * (i < 9 ? 7f : 14f);
 			at = new Vector3( Math.Clamp( at.x, -34f, 34f ), Math.Clamp( at.y, -19f, 19f ), 0f );
 			var taken = at.Distance( ball ) < 5f;
-			foreach ( var f in m.In.Values )
+			foreach ( var f in All( m ) )
 				if ( f.Car != null && f.Car.IsValid() && at.Distance( OnPitch( m, f.Car.WorldPosition ).WithZ( 0f ) ) < 6f ) taken = true;
 			if ( !taken ) break;
 		}
@@ -641,12 +703,23 @@ public class CatamountLeague : RustPlugin
 			f.Car.FreeFuel = true;
 			f.Car.Held = m.State == "kickoff";
 		}
+		if ( f.P == null )
+		{
+			if ( f.Car == null ) return;
+			DefineBot( new PluginBot { Name = f.Bot, Behavior = "passive", Invulnerable = true } );   // each time: another game may use the name
+			f.Body = m.Room.SpawnBot( f.Bot, InWorld( m, f.At ) + Vector3.Up * 40f, yaw );
+			if ( f.Body != null ) DriveBot( f.Body, f.Car );
+			return;
+		}
 		f.P.Teleport( InWorld( m, f.At ) + Rotation.FromYaw( yaw ).Left * 90f + Vector3.Up * 10f );
 		LookAt( f.P, InWorld( m, f.At ) + Vector3.Up * 40f );
 	}
 
+	/// <summary>A bot goes with its car.</summary>
 	void RemoveCar( CatamountLeaguePlayer f )
 	{
+		if ( f.Body != null ) RemoveBot( f.Body );
+		f.Body = null;
 		var car = f.Car;
 		f.Car = null;
 		if ( car != null ) RemoveVehicle( car );
@@ -656,10 +729,11 @@ public class CatamountLeague : RustPlugin
 	void WatchCar( CatamountLeagueMatch m, CatamountLeaguePlayer f )
 	{
 		var now = RealTime.Now;
-		if ( f.P.DrivingVehicle == null || f.Car == null || !f.Car.IsValid() )
+		var driven = f.P != null ? f.P.DrivingVehicle != null : f.Body != null && f.Body.IsValid();
+		if ( !driven || f.Car == null || !f.Car.IsValid() )
 		{
-			if ( now - f.PlacedAt > 5f ) Place( m, f );   // they fell or died: not near their car
-			else if ( now - f.PlacedAt > 0.6f && _ticks % 3 == 0 ) SeatPlayer( f.P, f.Car );
+			if ( now - f.PlacedAt > 5f ) Place( m, f );   // they fell or died: not near their car. Or a bot that just came
+			else if ( f.P != null && now - f.PlacedAt > 0.6f && _ticks % 3 == 0 ) SeatPlayer( f.P, f.Car );
 			f.FineAt = now;
 			return;
 		}
@@ -669,6 +743,102 @@ public class CatamountLeague : RustPlugin
 		var stuck = f.Car.Tipped || (Math.Abs( f.Car.Throttle ) > 0.5f && f.Car.SpeedKmh < 4f);
 		if ( !stuck || m.State == "kickoff" ) f.FineAt = now;
 		else if ( now - f.FineAt >= StuckSeconds ) Place( m, f );
+	}
+
+	// ------------------------------------------------------------------ the bots
+
+	/// <summary>Both sides up to as many cars, bots for who is missing; one too many leaves its seat. WatchCar gives the new ones a car.</summary>
+	void FillBots( CatamountLeagueMatch m )
+	{
+		if ( m.Fill == 0 ) return;
+		var each = Math.Max( m.Fill, Math.Max( SizeOf( m, "Red" ), SizeOf( m, "Blue" ) ) );
+		foreach ( var f in m.Bots.ToList() )
+		{
+			if ( Members( m, f.Team ) <= each ) continue;
+			RemoveCar( f );
+			m.Bots.Remove( f );
+		}
+		var left = _config.MaxBots;
+		foreach ( var other in _matches ) left -= other.Bots.Count;
+		foreach ( var name in _names )
+		{
+			var team = Members( m, "Red" ) <= Members( m, "Blue" ) ? "Red" : "Blue";
+			if ( left <= 0 || Members( m, team ) >= each ) return;
+			if ( m.Bots.Any( x => x.Bot == name ) ) continue;
+			m.Bots.Add( new CatamountLeaguePlayer { Bot = name, Team = team, At = Start( team, Members( m, team ) ) } );
+			left--;
+		}
+	}
+
+	/// <summary>Five times a second. One keeps the goal while the ball is in the other half, the best placed goes for the ball, the others follow behind it.</summary>
+	void Lead( CatamountLeagueMatch m, string team )
+	{
+		var ball = OnPitch( m, m.Ball.WorldPosition ).WithZ( 0f );
+		var ahead = team == "Red" ? 1f : -1f;   // the way they attack
+		CatamountLeaguePlayer keeper = null;
+		CatamountLeaguePlayer first = null;
+		var best = 0f;
+		foreach ( var f in m.Bots )
+		{
+			if ( f.Team != team || f.Car == null || !f.Car.IsValid() ) continue;
+			if ( keeper == null && Members( m, team ) > 1 && ball.x * ahead > -5f ) { keeper = f; continue; }
+			// past the ball, it would have to come back round it
+			var far = f.At.WithZ( 0f ).Distance( ball ) + (f.At.x * ahead > ball.x * ahead ? 15f : 0f);
+			if ( first != null && far >= best ) continue;
+			first = f;
+			best = far;
+		}
+		var wing = 1f;
+		foreach ( var f in m.Bots )
+		{
+			if ( f.Team != team || f.Car == null || !f.Car.IsValid() ) continue;
+			if ( f == first ) { Attack( m, f, ball, ahead ); continue; }
+			var post = f == keeper ? new Vector3( -35f * ahead, Math.Clamp( ball.y * 0.3f, -6f, 6f ), 0f ) : Inside( ball + new Vector3( -16f * ahead, 10f * wing, 0f ) );
+			if ( f != keeper ) wing = -wing;
+			if ( f.At.WithZ( 0f ).Distance( post ) < 6f ) f.Car.StopDriving();
+			else f.Car.DriveTo( InWorld( m, post ), InWorld( m, ball ), Paces[m.Skill] );
+		}
+	}
+
+	/// <summary>On the ground, where a car has room.</summary>
+	Vector3 Inside( Vector3 at ) => new Vector3( Math.Clamp( at.x, -38f, 38f ), Math.Clamp( at.y, -24f, 24f ), 0f );
+
+	/// <summary>Through the ball toward the goal when it is behind it, else round it first.</summary>
+	void Attack( CatamountLeagueMatch m, CatamountLeaguePlayer f, Vector3 ball, float ahead )
+	{
+		var car = f.At.WithZ( 0f );
+		if ( RealTime.Now >= f.MissAt )
+		{
+			f.MissAt = RealTime.Now + 4f;
+			f.Miss = Game.Random.Float( -Misses[m.Skill], Misses[m.Skill] );
+		}
+		// where the ball will be when it gets there
+		var seconds = Math.Min( 1.5f, car.Distance( ball ) / Math.Max( 10f, f.Car.SpeedKmh / 3.6f ) );
+		ball = ball + m.Speed.WithZ( 0f ) * (seconds * Foresees[m.Skill]);
+		ball = new Vector3( Math.Clamp( ball.x, -41f, 41f ), Math.Clamp( ball.y, -27f, 27f ), 0f );
+		var goal = new Vector3( 46f * ahead, f.Miss, 0f );
+		if ( Math.Abs( ball.y ) > 20f && ball.x * ahead < 30f ) goal = new Vector3( 46f * ahead, ball.y * 0.8f, 0f );   // no room behind it: along the wall
+		var way = (goal - ball).Normal;
+		var to = ball - car;
+		var gap = to.Length;
+		var nose = f.Car.WorldRotation.Forward.Dot( to.Normal );
+		// in the corners of the other end there is no way round: any push sends it back down the slope
+		var deep = ball.x * ahead > 32f && Math.Abs( ball.y ) > 9f;
+		if ( gap < 8f && nose < 0.5f )
+		{
+			// too near to turn toward it: back off first, or it would circle it for ever
+			f.Car.DriveTo( InWorld( m, Inside( ball - way * 18f ) ), InWorld( m, ball ), Paces[m.Skill] );
+			return;
+		}
+		if ( deep || way.Dot( to.Normal ) > 0.55f )
+		{
+			f.Car.DriveTo( InWorld( m, ball - way * Math.Min( 4f, gap * 0.25f ) ), InWorld( m, goal ), Paces[m.Skill] );
+			return;
+		}
+		// wide enough not to push it home on the way
+		var left = new Vector3( -way.y, way.x, 0f );
+		var side = to.Dot( left ) > 0f ? -1f : 1f;
+		f.Car.DriveTo( InWorld( m, Inside( ball - way * 10f + left * (side * 7f) ) ), InWorld( m, ball ), Paces[m.Skill] );
 	}
 
 	// ------------------------------------------------------------------ the match
@@ -686,7 +856,9 @@ public class CatamountLeague : RustPlugin
 				CheckTeams( m );
 			}
 			if ( !_matches.Contains( m ) ) continue;
-			foreach ( var f in m.In.Values ) if ( !f.P.IsDead ) WatchCar( m, f );
+			foreach ( var f in All( m ) ) if ( f.P == null || !f.P.IsDead ) WatchCar( m, f );
+			if ( _ticks % 2 == 0 && m.State == "play" ) { Lead( m, "Red" ); Lead( m, "Blue" ); }
+			else if ( m.State != "play" ) foreach ( var f in m.Bots ) if ( f.Car != null && f.Car.IsValid() ) f.Car.StopDriving();
 			WatchBall( m );
 			if ( _ticks % 10 == 0 ) Second( m );
 		}
@@ -715,19 +887,26 @@ public class CatamountLeague : RustPlugin
 	/// <summary>Everyone in a new car on their side, the ball in the middle; the engines start at GO.</summary>
 	void KickOff( CatamountLeagueMatch m )
 	{
+		FillBots( m );
+		if ( Members( m, "Red" ) == 0 || Members( m, "Blue" ) == 0 )
+		{
+			m.Fill = 0;   // the other matches have all the bots: alone, the goal challenge
+			CheckTeams( m );
+			return;
+		}
 		m.State = "kickoff";
 		m.Count = 5;   // two seconds to be at the wheel, then 3, 2, 1
 		PutBall( m, Vector3.Up * BallRadius );
 		var red = 0;
 		var blue = 0;
-		foreach ( var f in m.In.Values )
+		foreach ( var f in All( m ) )
 		{
 			RemoveCar( f );   // all of them first: the places are free
 			f.At = Start( f.Team, f.Team == "Red" ? red : blue );
 			if ( f.Team == "Red" ) red++;
 			else blue++;
 		}
-		foreach ( var f in m.In.Values ) Place( m, f );
+		foreach ( var f in All( m ) ) Place( m, f );
 	}
 
 	/// <summary>Once a second.</summary>
@@ -740,7 +919,7 @@ public class CatamountLeague : RustPlugin
 		if ( !go ) return;
 		m.State = "play";
 		m.Until = RealTime.Now + m.Left;
-		foreach ( var f in m.In.Values )
+		foreach ( var f in All( m ) )
 		{
 			f.FineAt = RealTime.Now;
 			f.PlacedAt = RealTime.Now - 1f;   // who is not at the wheel yet takes this car, not a new one
@@ -762,21 +941,22 @@ public class CatamountLeague : RustPlugin
 	{
 		if ( m.In.Count == 0 ) { Close( m ); return; }
 		if ( m.State == "over" ) return;
-		var red = SizeOf( m, "Red" );
-		var blue = SizeOf( m, "Blue" );
+		if ( m.State != "practice" ) FillBots( m );
+		var red = m.State != "practice" ? Members( m, "Red" ) : SizeOf( m, "Red" );
+		var blue = m.State != "practice" ? Members( m, "Blue" ) : SizeOf( m, "Blue" );
 		if ( m.State != "practice" )
 		{
 			if ( red == 0 || blue == 0 ) End( m, red > 0 ? "Red" : "Blue", "The other side left" );
 			return;
 		}
-		if ( m.In.Count == 1 )
+		if ( Alone( m ) )
 		{
 			m.Until = 0f;
 			PutBall( m, Vector3.Up * BallRadius );   // a challenge starts from the middle
 			return;
 		}
 		m.RunEnds = 0f;   // the match comes first
-		if ( red == 0 || blue == 0 )
+		if ( m.In.Count > 1 && (red == 0 || blue == 0) )
 		{
 			// their opponents left: one of those who stay changes side
 			CatamountLeaguePlayer mover = null;
@@ -786,7 +966,8 @@ public class CatamountLeague : RustPlugin
 			ShowGoal( m, mover );
 			Place( m, mover );
 		}
-		var wait = m.In.Count >= m.TeamSize * 2 ? Math.Min( 5f, _config.StartSeconds ) : _config.StartSeconds;
+		var ready = m.In.Count >= m.TeamSize * 2 || (m.Fill > 0 && Players.Count() <= m.In.Count);   // nobody else to wait for
+		var wait = ready ? Math.Min( 5f, _config.StartSeconds ) : _config.StartSeconds;
 		if ( m.Until > 0f && m.Until <= RealTime.Now + wait ) return;
 		m.Until = RealTime.Now + wait;
 		Tell( m, "Red against Blue", "Kick-off in {time}", Accent, Math.Max( 1f, wait ), "plugin_start" );
@@ -804,7 +985,7 @@ public class CatamountLeague : RustPlugin
 			Notify( p, new PluginNotice { Id = "ball", Style = "banner", Place = "top", Title = title, Text = (won && text != "" ? text + ", back" : "Back") + " home in {time}", Icon = "emoji_events",
 				Color = won ? ColorOf( winner ) : Accent, Seconds = 8f, Sound = m.In.ContainsKey( p.SteamId ) && m.In[p.SteamId].Team == winner ? "plugin_win" : "plugin_lose" } );
 		}
-		if ( won && !m.Private )
+		if ( won && !m.Private && !OnlyBots( m, "Red" ) && !OnlyBots( m, "Blue" ) )
 		{
 			Broadcast( $"Catamount League: <color={ColorOf( winner )}><b>{winner}</b></color> wins {ScoreOf( m )}." );
 			foreach ( var f in m.In.Values ) if ( f.Team == winner ) _data.Wins[f.P.SteamId] = Count( _data.Wins, f.P.SteamId ) + 1;
@@ -853,15 +1034,15 @@ public class CatamountLeague : RustPlugin
 		var rows = new List<string> { "Player|Goals" };
 		foreach ( var team in new string[] { "Red", "Blue" } )
 		{
-			foreach ( var x in m.In.Values )
+			foreach ( var x in All( m ) )
 			{
 				if ( x.Team != team ) continue;
-				var name = Short( x.P.DisplayName );
+				var name = Short( NameOf( x ) );
 				if ( x == f ) name = $"<b>{name}</b>";
 				rows.Add( $"<color={ColorOf( team )}>{name}</color>|{x.Goals}" );
 			}
 		}
-		var alone = practice && m.In.Count == 1;
+		var alone = Alone( m );
 		if ( alone )
 		{
 			var runner = "";
@@ -930,7 +1111,7 @@ public class CatamountLeague : RustPlugin
 		SetMapIcon( p, "ball", m.Ball, new PluginMapIcon { Icon = "sports_soccer", Color = "#ffffff", Size = 22f, OnMap = false } );
 		ShowGoal( m, f );
 		Place( m, f );
-		if ( m.In.Count == 1 )
+		if ( Alone( m ) )
 		{
 			Notify( p, new PluginNotice { Id = "ball", Style = "banner", Place = "top", Title = "Goal challenge", Text = $"Push the ball into the blue goal: {ChallengeSeconds:0} seconds from your first touch", Icon = "sports_soccer", Color = Accent, Seconds = 7f, Sound = "plugin_start" } );
 			Reply( p, "You are alone for now: the match starts when someone joins you." );

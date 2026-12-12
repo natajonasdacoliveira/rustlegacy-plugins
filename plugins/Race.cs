@@ -3,7 +3,10 @@
 // Each racer sits in a car of their own color on the grid; the engines start at GO. Pass the checkpoints in order (marker on the next
 // one); /race reset puts the car back at the last one, and so do 3 seconds on its roof or off an assembled track. Who has finished watches
 // the others. Best laps are kept per circuit and per vehicle.
-// Bots fill the grid: they drive every checkpoint like the others, wait for the players a little, catch them up a little, and set no record.
+// Shift with the throttle is the car's boost: 4 seconds of it, on a gauge that fills up again in 15 seconds, and by a quarter at each checkpoint.
+// Emptied, it only comes back from a quarter.
+// Bots fill the grid: they drive every checkpoint like the others, boost on the straights, wait for the players a little, catch them up a
+// little, and set no record.
 // With the Workshop addons Rust Motorbike and Rust Minicopter on the server, a race can also be run on those. Minicopters fly through upright
 // rings, one for each checkpoint, in order.
 // Several races run at once, even on the same circuit: each has its own room (PluginRoom), that the island and the other races never see,
@@ -14,7 +17,9 @@
 // grid is behind it: 30 m of free, flat ground), then /race save.
 // /race delete <number>. /race stop ends the race they are in or watch, else all of them.
 // Assembled tracks stand on flat ground, in the race's room only: after /race new <name>, /race piece straight 50 and so on (see PieceHelp), back
-// to the start line. Two come with the plugin, Easy Loop and Ramp Run. Another plugin adds one with CallPlugin( "Race", "track", ... ).
+// to the start line. A fork gives a long way and a short one: both count. Two tracks come with the plugin, Easy Loop and Ramp Run, and a circuit
+// on the island as it is, Barn Road: half a lap of its real road, half through the woods, with tires, containers and spools on the way.
+// Another plugin adds a track with CallPlugin( "Race", "track", ... ).
 // Install: copy this file into the server's data folder, plugins/Race.cs. Settings: plugins/config/Race.json.
 // Script engine rules: test objects with != null, no static fields that change, callbacks with one parameter at most.
 using RustLegacy;
@@ -57,8 +62,11 @@ public class RaceCircuit
 	public string Name { get; set; } = "";
 	/// <summary>The checkpoints in order, the start line first. Of an assembled track: worked out from its pieces.</summary>
 	public List<Vector3> Points { get; set; } = new List<Vector3>();
-	/// <summary>An assembled track: its pieces in order ("straight 50", "curve 90 22"...), laid on the ground from the start line. Empty: checkpoints on the island as it is.</summary>
+	/// <summary>An assembled track: its pieces in order ("straight 50", "curve 90 22"...), laid on the ground from the start line. Empty: checkpoints on the island as it is.
+	/// With a <see cref="Road"/>: what stands on it ("tires left 135").</summary>
 	public List<string> Pieces { get; set; } = new List<string>();
+	/// <summary>A lap over the island as it is, through these points, the start line first. Empty: none.</summary>
+	public List<Vector3> Road { get; set; } = new List<Vector3>();
 	/// <summary>The start line of an assembled track, and the way it starts (degrees).</summary>
 	public Vector3 At { get; set; }
 	public float Yaw { get; set; }
@@ -78,6 +86,8 @@ public class RaceData
 	public Dictionary<string, string> Names { get; set; } = new Dictionary<string, string>();
 	/// <summary>The plugin's own tracks were added: one that is deleted stays deleted.</summary>
 	public bool Delivered { get; set; }
+	/// <summary>The same for what came later; 2: Barn Road, and the Ramp Run that forks.</summary>
+	public int Deliveries { get; set; }
 	/// <summary>Tracks of MapMaker that cannot be played now (a checkpoint short, an unreadable file): their records wait for them.</summary>
 	public List<RaceCircuit> Shelved { get; set; } = new List<RaceCircuit>();
 }
@@ -93,8 +103,14 @@ public class RaceSpot
 	public float Up { get; set; }
 	/// <summary>The top of a ramp or of a landing: the spot where it meets the ground; -1 elsewhere.</summary>
 	public int Foot { get; set; } = -1;
-	/// <summary>Tires across the left half of the road (1) or the right one (-1).</summary>
-	public int Tires { get; set; }
+	/// <summary>What stands here: "tires" across a half of the road, a "container" along it, "spools" on both sides; "": nothing.</summary>
+	public string Block { get; set; } = "";
+	/// <summary>The half of the road it takes: 1 the left, -1 the right, 0: the middle is free.</summary>
+	public int Side { get; set; }
+	/// <summary>Meters to the left of the middle where a bot passes.</summary>
+	public float Aside { get; set; }
+	/// <summary>The fork this spot is on a branch of, from 1; 0: the road everyone takes.</summary>
+	public int Fork { get; set; }
 }
 
 /// <summary>The pieces of a track laid end to end.</summary>
@@ -108,6 +124,8 @@ public class RaceTrack
 	public string Error { get; set; } = "";
 	/// <summary>Why it is not a lap yet.</summary>
 	public string Open { get; set; } = "";
+	/// <summary>The same lap by the short way at each fork, with the same checkpoints; null: no fork.</summary>
+	public RaceTrack Short { get; set; }
 }
 
 /// <summary>A player or a bot of the race.</summary>
@@ -136,8 +154,19 @@ public class RacePlayer
 	public bool Done { get; set; }
 	/// <summary>RealTime of the last reset.</summary>
 	public float ResetAt { get; set; } = -100f;
-	/// <summary>The spot of the assembled track they are at.</summary>
+	/// <summary>The spot of the track they are at, and that of its short way.</summary>
 	public int Spot { get; set; }
+	public int Cut { get; set; }
+	/// <summary>A bot that takes the short ways in this lap.</summary>
+	public bool Dares { get; set; }
+	/// <summary>Boost left, 0 to 1.</summary>
+	public float Boost { get; set; } = 1f;
+	/// <summary>A bot that boosts now.</summary>
+	public bool Pushes { get; set; }
+	/// <summary>The gauge was emptied: no boost until it holds <c>BoostAtGate</c> again.</summary>
+	public bool Empty { get; set; }
+	/// <summary>What the gauge on their screen shows, in 20ths; -1: no gauge.</summary>
+	public int Gauge { get; set; } = -1;
 	/// <summary>RealTime since when their car cannot go on, 0: it can.</summary>
 	public float LostAt { get; set; }
 }
@@ -208,15 +237,29 @@ public class Race : RustPlugin
 	const float GridRoad = 60f;
 	/// <summary>Meters of road a car needs to clear a jump from a standstill: no checkpoint, where cars are put back, is nearer to a ramp.</summary>
 	const float RunUp = 40f;
-	const string PieceHelp = "straight 5-300 (meters), curve 10-180 15-100 (degrees, minus for the right, then radius), ramp 8-20 0.5-4 (degrees, height), landing 8-20 0.5-4 1-12 (degrees, height, meters of air before it), barrier left or right";
+	/// <summary>How much harder the engine of a race car pulls with its boost (the Catamount of the island: 1.5), and the gauge in seconds.</summary>
+	const float BoostPower = 2f;
+	const float BoostSeconds = 4f;
+	const float BoostRefill = 15f;
+	/// <summary>Of a full gauge, at each checkpoint; an emptied one works again from there.</summary>
+	const float BoostAtGate = 0.25f;
+	const string PieceHelp = "straight 5-300 (meters), curve 10-180 15-100 (degrees, minus for the right, then radius), ramp 8-20 0.5-4 (degrees, height), landing 8-20 0.5-4 1-12 (degrees, height, meters of air before it), barrier left or right, fork then the pieces of the long way, or then those of the short way, join";
 	/// <summary>The tracks that come with the plugin, both on the same plain. A car put back at the checkpoint before a ramp leaves it at
-	/// 19 m/s and lands on the slope, as from 12 to 26 m/s (tools/tests/test_race_tracks.py).</summary>
+	/// 19 m/s and lands on the slope, as from 14 to 27 m/s; the jump of the shortcut takes 18 m/s (tools/tests/test_race_tracks.py).</summary>
 	const string EasyLoop = "straight 50; curve 90 22; straight 10; curve 90 22; straight 110; curve 90 22; straight 10; curve 90 22; straight 60";
-	const string RampRun = "straight 50; ramp 10 2; landing 10 2 4; straight 35; curve 90 22; straight 20; curve 90 22; straight 55; ramp 12 2.5; landing 12 2.5 4; straight 40; barrier right; straight 51; curve 90 22; straight 20; curve 90 22; straight 62";
+	/// <summary>Two forks: four bends or a jump over 9 m, then four bends or a slalom between barriers.</summary>
+	const string RampRun = "straight 62; curve 60 30; straight 55; ramp 10 2; landing 10 2 4; straight 30; curve -35 40; curve 35 40; straight 20; curve 120 24; straight 34; fork; curve -90 25; straight 14; curve 90 25; straight 20; curve 90 25; straight 14; curve -90 25; or; straight 52; ramp 12 2.5; landing 12 2.5 9; straight 35.5; join; straight 90; curve 90 28; straight 30; fork; curve 90 22; straight 14; curve -90 22; straight 16; curve -90 22; straight 14; curve 90 22; or; straight 20; barrier left; straight 28; barrier right; straight 28; barrier left; straight 28; join; straight 21.6; curve 90 28; straight 6; curve 40 30; curve -40 30; straight 30.9";
+	/// <summary>A lap around the middle of a real stretch of the island's road (RoadFootprintData), past the barn, then back through the woods: no
+	/// slope over 15 %, no tree, rock or fence nearer than 5.5 m (worked out from the terrain and the scene).</summary>
+	const string BarnRoad = "20579,-6507; 20918,-7637; 21621,-8563; 22759,-8816; 23937,-8750; 25117,-8697; 26292,-8805; 27467,-8928; 28644,-8871; 29788,-8588; 30794,-7981; 31560,-7086; 32180,-6081; 32736,-4270; 32168,-3130; 30527,-2834; 29296,-2877; 28599,-2675; 27897,-2016; 27019,-1809; 25333,-1830; 23631,-1303; 22632,-1669; 22029,-2362; 21408,-2848; 20418,-4164; 20383,-5344";
+	const string BarnBlocks = "tires left 140; tires right 168; container right 245; spools both 280; tires left 350; tires right 378; container left 470; spools both 590; tires right 655; tires left 697";
 	/// <summary>Models of the island: a wall 9.7 m long (sunk, 1.1 m shows), a wall 33 m long and 5.8 m high (laid down: half the width of a ramp), tires.</summary>
 	const string SideWall = "models/legacy/concretewall2/concretewall2.vmdl";
 	const string Slab = "models/legacy/concretewall1/concretewall1.vmdl";
 	const string Tires = "models/legacy/tirestack1/tirestack1.vmdl";
+	/// <summary>9.8 m long and 3.6 m wide; 2.4 m wide.</summary>
+	const string Container = "models/legacy/containerredclosed/containerredclosed.vmdl";
+	const string Spool = "models/legacy/spool_a1_01/spool_a1_01.vmdl";
 	/// <summary>A metal pillar 4 m long: eight of them, made 1.7 times longer, are a ring 16 m wide.</summary>
 	const string Pillar = "models/legacy/metal_pillar/metal_pillar.vmdl";
 	const float RingMeters = 8f;
@@ -262,7 +305,7 @@ public class Race : RustPlugin
 		_data = LoadData<RaceData>();
 		for ( var i = 0; i < Paints.Length; i++ )
 		{
-			DefineVehicle( new PluginVehicle { Name = $"{CarName} {i + 1}", Base = "Catamount", Skin = "none", Paint = $"catamount_body={Paints[i]}", NoSeats = true, NoStorages = true } );
+			DefineVehicle( new PluginVehicle { Name = $"{CarName} {i + 1}", Base = "Catamount", Skin = "none", Paint = $"catamount_body={Paints[i]}", Boost = BoostPower, NoSeats = true, NoStorages = true } );
 			WorldVehicles( new PluginWorldVehicle { Vehicle = $"{CarName} {i + 1}", Count = 0 } );   // none along the roads
 		}
 		ReadMaps();
@@ -272,11 +315,24 @@ public class Race : RustPlugin
 			var why = Measure( circuit );   // the file may have been edited
 			if ( why != "" ) Log.Warning( $"[Race] {circuit.Name}: {why}" );
 		}
-		if ( !_data.Delivered )
+		if ( _data.Deliveries < 2 )
 		{
+			// the first Ramp Run gives way, with its records; one that an admin made or deleted is left alone
+			var renewed = !_data.Delivered;
+			for ( var i = _data.Circuits.Count - 1; i >= 0; i-- )
+			{
+				var old = _data.Circuits[i];
+				if ( old.Name != "Ramp Run" || old.Pieces.Count == 0 || old.At.Distance( new Vector3( 25000f, 60551f, 5195f ) ) > 1f ) continue;
+				_data.Circuits.RemoveAt( i );
+				renewed = true;
+			}
+			if ( !_data.Delivered ) Deliver( new RaceCircuit { Name = "Easy Loop", Pieces = Split( EasyLoop ), At = new Vector3( 24803f, 61732f, 5167f ), Yaw = 90f } );
+			if ( renewed ) Deliver( new RaceCircuit { Name = "Ramp Run", Pieces = Split( RampRun ), At = new Vector3( 23750f, 71750f, 4947f ), Yaw = 195f } );
+			var road = new List<Vector3>();
+			foreach ( var point in BarnRoad.Split( ';' ) ) road.Add( Vector3.Parse( point.Trim() + ",5337" ) );
+			Deliver( new RaceCircuit { Name = "Barn Road", Pieces = Split( BarnBlocks ), Road = road } );
 			_data.Delivered = true;
-			Deliver( "Easy Loop", EasyLoop, new Vector3( 24803f, 61732f, 5167f ) );
-			Deliver( "Ramp Run", RampRun, new Vector3( 25000f, 60551f, 5195f ) );
+			_data.Deliveries = 2;
 			SaveData( _data );
 		}
 		AddCommand( "race", OnCommand, "Car races", false, "join | leave | reset" );
@@ -601,7 +657,7 @@ public class Race : RustPlugin
 		if ( circuit.Points.Count == 0 ) { Reply( p, $"{circuit.Name}: {Measure( circuit )}" ); return; }
 		var meters = 0;
 		for ( var i = 0; i < circuit.Points.Count; i++ ) meters += Meters( circuit.Points[i], circuit.Points[(i + 1) % circuit.Points.Count] );
-		if ( circuit.Pieces.Count > 0 ) meters = (int)Assemble( circuit.Pieces, circuit.At, circuit.Yaw ).Meters;
+		if ( circuit.Pieces.Count > 0 ) meters = (int)Lay( circuit ).Meters;
 		var menu = new PluginMenu { Title = circuit.Name, Icon = "sports_score", Color = Accent, Text = $"Starts in {MapCell( circuit.Points[0] )}." };
 		menu.Stats.Add( new PluginMenuStat { Label = "Lap", Value = $"{meters:#,0} m", Icon = "route", Color = Accent } );
 		menu.Stats.Add( new PluginMenuStat { Label = "Checkpoints", Value = circuit.Points.Count.ToString(), Icon = "flag", Color = Accent } );
@@ -672,7 +728,7 @@ public class Race : RustPlugin
 		var pieces = new List<string>( _draft.Pieces );
 		if ( words.Trim().ToLowerInvariant() != "undo" ) pieces.AddRange( Split( words ) );
 		else if ( pieces.Count > 0 ) pieces.RemoveAt( pieces.Count - 1 );
-		var track = Assemble( pieces, _draft.At, _draft.Yaw );
+		var track = Lay( new RaceCircuit { Pieces = pieces, At = _draft.At, Yaw = _draft.Yaw } );
 		if ( track.Error != "" ) { Reply( p, track.Error ); return; }
 		_draft.Pieces = pieces;
 		SetMarker( p, "draft0", _draft.At + Vector3.Up * 60f, "Start", "flag", Accent );
@@ -730,16 +786,17 @@ public class Race : RustPlugin
 		return list;
 	}
 
-	void Deliver( string name, string pieces, Vector3 at )
+	void Deliver( RaceCircuit track )
 	{
-		foreach ( var circuit in _data.Circuits ) if ( circuit.Name == name ) return;
-		Keep( new RaceCircuit { Name = name, Pieces = Split( pieces ), At = at, Yaw = 90f } );
+		foreach ( var circuit in _data.Circuits ) if ( circuit.Name == track.Name ) return;
+		var why = Keep( track );
+		if ( why != "" ) Log.Warning( $"[Race] {track.Name}: {why}" );
 	}
 
 	/// <summary>Its checkpoints from its pieces; why it is not a lap, "" when it is one.</summary>
 	string Measure( RaceCircuit circuit )
 	{
-		var track = Assemble( circuit.Pieces, circuit.At, circuit.Yaw );
+		var track = Lay( circuit );
 		circuit.Points = new List<Vector3>();
 		if ( track.Error != "" || track.Open != "" ) return track.Error + track.Open;
 		foreach ( var gate in track.Gates ) circuit.Points.Add( track.Spots[gate].At );
@@ -801,17 +858,141 @@ public class Race : RustPlugin
 		return n;
 	}
 
-	/// <summary>Flat, at the height of the start line: Grounded puts it on the ground.</summary>
-	RaceTrack Assemble( List<string> pieces, Vector3 at, float yaw )
+	/// <summary>The way round a circuit of pieces, with its short one when it forks, or along a road. Flat, at the height of the start line: Grounded
+	/// puts it on the ground.</summary>
+	RaceTrack Lay( RaceCircuit circuit )
+	{
+		var track = circuit.Road.Count > 0 ? Along( circuit ) : Assemble( circuit.Pieces, circuit.At, circuit.Yaw, false );
+		if ( track.Error != "" || track.Open != "" ) return track;
+		if ( circuit.Pieces.Contains( "fork" ) ) Shorten( track, Assemble( circuit.Pieces, circuit.At, circuit.Yaw, true ) );
+		KeepOff( track );
+		if ( track.Short != null ) KeepOff( track.Short );
+		return track;
+	}
+
+	/// <summary>Joins the two ways round. Only the checkpoints that both pass are left, with one at least between two forks: there a car is found
+	/// again whatever way it took.</summary>
+	void Shorten( RaceTrack track, RaceTrack cut )
+	{
+		if ( cut.Error != "" || cut.Open != "" ) { track.Open = $"The short way: {cut.Error}{cut.Open}"; return; }
+		var both = new List<int>();
+		var same = new List<int>();
+		foreach ( var gate in track.Gates )
+			foreach ( var other in cut.Gates )
+				if ( track.Spots[gate].At.Distance( cut.Spots[other].At ) < M ) { both.Add( gate ); same.Add( other ); }
+		track.Gates = both;
+		cut.Gates = same;
+		track.Short = cut;
+		if ( both.Count < 2 ) { track.Open = NoGate; return; }
+		var fork = 0;   // the last one, until a checkpoint comes
+		for ( var i = 0; i < track.Spots.Count; i++ )
+		{
+			if ( both.Contains( i ) ) fork = 0;
+			if ( track.Spots[i].Fork == 0 || track.Spots[i].Fork == fork ) continue;
+			if ( fork > 0 ) { track.Open = "Two forks need a checkpoint between them: 25 m of road, 40 m before a ramp."; return; }
+			fork = track.Spots[i].Fork;
+		}
+	}
+
+	/// <summary>Bots pass on the free side of what takes half the road: they swerve from 18 m before it.</summary>
+	void KeepOff( RaceTrack track )
+	{
+		var count = track.Spots.Count;
+		for ( var i = 0; i < count; i++ )
+		{
+			var nearest = 18f;
+			for ( var j = -6; j <= 6; j++ )
+			{
+				var block = track.Spots[(i + j + count) % count];
+				if ( block.Side == 0 || Math.Abs( j ) * 3f >= nearest ) continue;
+				nearest = Math.Abs( j ) * 3f;
+				track.Spots[i].Aside = block.Side * -3f * Math.Clamp( (18f - nearest) / 10f, 0f, 1f );
+			}
+		}
+	}
+
+	/// <summary>A smooth lap through the points of a road, a checkpoint every 100 m or so, and what stands on it: "tires left 135", "spools both 560"
+	/// (meters from the start line).</summary>
+	RaceTrack Along( RaceCircuit circuit )
 	{
 		var track = new RaceTrack();
+		var road = circuit.Road;
+		var fine = new List<Vector3>();
+		for ( var i = 0; i < road.Count; i++ )
+		{
+			// Catmull-Rom, from one point to the next
+			var a = road[(i + road.Count - 1) % road.Count];
+			var b = road[i];
+			var c = road[(i + 1) % road.Count];
+			var d = road[(i + 2) % road.Count];
+			for ( var k = 0; k < 16; k++ )
+			{
+				var t = k / 16f;
+				fine.Add( (b * 2f + (c - a) * t + (a * 2f - b * 5f + c * 4f - d) * (t * t) + (b * 3f - a - c * 3f + d) * (t * t * t)) * 0.5f );
+			}
+		}
+		for ( var i = 0; i < fine.Count; i++ ) track.Meters += fine[i].Distance( fine[(i + 1) % fine.Count] ) / M;
+		var count = Math.Max( 8, (int)(track.Meters / 3f) );
+		var next = 0f;   // meters from this point to the next spot
+		for ( var i = 0; i < fine.Count; i++ )
+		{
+			var way = fine[(i + 1) % fine.Count] - fine[i];
+			var length = way.Length / M;
+			while ( next < length && track.Spots.Count < count )
+			{
+				track.Spots.Add( new RaceSpot { At = fine[i] + way * (next / length), Yaw = Rotation.LookAt( way ).Yaw(), Along = track.Meters * track.Spots.Count / count } );
+				next += track.Meters / count;
+			}
+			next -= length;
+		}
+		var gates = Math.Max( 2, (int)(track.Meters / 100f) );
+		for ( var i = 0; i < gates; i++ ) track.Gates.Add( track.Spots.Count * i / gates );
+		foreach ( var piece in circuit.Pieces )
+		{
+			var words = piece.Split( ' ' );
+			var meters = Size( words, 2, 0f, track.Meters );
+			if ( meters < 0f ) { track.Error = $"{piece}: not possible here."; return track; }
+			var spot = track.Spots[SpotAt( track, meters )];
+			spot.Block = words[0];
+			spot.Side = words[1] == "left" ? 1 : words[1] == "right" ? -1 : 0;
+		}
+		return track;
+	}
+
+	/// <summary>The pieces laid end to end, those of the long way or of the short one at each fork.</summary>
+	RaceTrack Assemble( List<string> pieces, Vector3 at, float yaw, bool cut )
+	{
+		var track = new RaceTrack();
+		var mine = new List<int>();    // the pieces of this way round
+		var forks = new List<int>();   // the fork each of them is on a branch of, 0: none
+		var branch = 0;                // 1: the long way, 2: the short one
+		var fork = 0;
+		for ( var i = 0; i < pieces.Count; i++ )
+		{
+			if ( pieces[i] != "fork" && pieces[i] != "or" && pieces[i] != "join" )
+			{
+				if ( branch != 0 && branch != (cut ? 2 : 1) ) continue;
+				mine.Add( i );
+				forks.Add( branch == 0 ? 0 : fork );
+				continue;
+			}
+			var wanted = branch == 0 ? "fork" : branch == 1 ? "or" : "join";
+			if ( pieces[i] != wanted || (branch > 0 && (pieces[i - 1] == "fork" || pieces[i - 1] == "or")) )
+			{
+				track.Error = $"Piece {i + 1}, {pieces[i]}: not possible here. {PieceHelp}.";
+				return track;
+			}
+			if ( branch == 0 ) fork++;
+			branch = (branch + 1) % 3;
+		}
 		track.Spots.Add( new RaceSpot { At = at, Yaw = yaw } );
 		var ramps = new List<float>();   // where each one starts
 		var ends = new List<int>();      // spots where a checkpoint may be
 		var busy = 0f;                   // where the last jump or barrier ends
 		var kind = "";
-		for ( var i = 0; i < pieces.Count; i++ )
+		for ( var n = 0; n < mine.Count; n++ )
 		{
+			var i = mine[n];
 			var words = pieces[i].Split( ' ' );
 			var before = kind;
 			kind = words[0];
@@ -858,7 +1039,8 @@ public class Race : RustPlugin
 			}
 			else if ( kind == "barrier" && words.Length > 1 && (words[1] == "left" || words[1] == "right") )
 			{
-				from.Tires = words[1] == "left" ? 1 : -1;
+				from.Block = "tires";
+				from.Side = words[1] == "left" ? 1 : -1;
 				busy = track.Meters;
 			}
 			else ok = false;
@@ -867,11 +1049,12 @@ public class Race : RustPlugin
 				track.Error = before == "ramp" && kind != "landing" ? $"Piece {i + 1}: a landing comes right after a ramp." : $"Piece {i + 1}, {pieces[i]}: not possible here. {PieceHelp}.";
 				return track;
 			}
-			var next = i + 1 < pieces.Count ? pieces[i + 1] : "";
-			if ( kind != "ramp" && kind != "barrier" && !next.StartsWith( "barrier" ) ) ends.Add( track.Spots.Count - 1 );
+			for ( var k = last + 1; k < track.Spots.Count; k++ ) track.Spots[k].Fork = forks[n];
+			var next = n + 1 < mine.Count ? pieces[mine[n + 1]] : "";
+			if ( forks[n] == 0 && kind != "ramp" && kind != "barrier" && !next.StartsWith( "barrier" ) ) ends.Add( track.Spots.Count - 1 );
 		}
 		if ( track.Meters > LongestTrack ) { track.Error = $"{track.Meters:0} m: {LongestTrack:0} m is the most."; return track; }
-		track.Open = WhyOpen( track, ramps, busy, kind );
+		track.Open = branch != 0 ? "The fork is open: or, the pieces of the short way, then join." : WhyOpen( track, ramps, busy, kind );
 		if ( track.Open != "" ) return track;
 		track.Spots.RemoveAt( track.Spots.Count - 1 );   // the start line again
 		track.Gates.Add( 0 );
@@ -884,9 +1067,11 @@ public class Race : RustPlugin
 			foreach ( var ramp in ramps ) if ( ramp >= along - 1f && ramp - along < RunUp ) near = true;
 			if ( !near ) track.Gates.Add( end );
 		}
-		if ( track.Gates.Count < 2 ) track.Open = "No place for a checkpoint: 25 m from the start line, 40 m before a ramp.";
+		if ( track.Gates.Count < 2 ) track.Open = NoGate;
 		return track;
 	}
+
+	const string NoGate = "No place for a checkpoint: 25 m from the start line, 40 m before a ramp.";
 
 	string WhyOpen( RaceTrack track, List<float> ramps, float busy, string kind )
 	{
@@ -926,56 +1111,125 @@ public class Race : RustPlugin
 	/// <summary>The track of a race on the ground of its room, its road as high as its ramps. Each spot is looked for from the height of the one before.</summary>
 	RaceTrack Grounded( RaceMatch m )
 	{
-		var track = Assemble( m.Circuit.Pieces, m.Circuit.At, m.Circuit.Yaw );
-		var ground = m.Circuit.At.z;
-		foreach ( var spot in track.Spots )
+		var track = Lay( m.Circuit );
+		for ( var loop = track; loop != null; loop = loop.Short )
 		{
-			ground = Ground( m, spot.At.WithZ( ground ) ).z;
-			spot.At = spot.At.WithZ( ground + spot.Up * M );
+			var ground = loop.Spots[0].At.z;
+			foreach ( var spot in loop.Spots )
+			{
+				ground = Ground( m, spot.At.WithZ( ground ) ).z;
+				spot.At = spot.At.WithZ( ground + spot.Up * M );
+			}
 		}
 		return track;
 	}
 
 	void Build( RaceMatch m )
 	{
-		m.Room.SetGrass( false );   // it hides the foot of the ramps and the tires
-		Walls( m, 1f );
-		Walls( m, -1f );
-		foreach ( var spot in m.Track.Spots )
+		var track = m.Track;
+		if ( m.Circuit.Road.Count == 0 )
 		{
-			if ( spot.Foot >= 0 ) Deck( m, spot.At, m.Track.Spots[spot.Foot].At );
-			var left = Rotation.FromYaw( spot.Yaw ).Left;
-			for ( var i = 0; i < 4 && spot.Tires != 0; i++ ) m.Room.SpawnProp( Tires, Ground( m, spot.At + left * spot.Tires * (0.9f + 1.4f * i) * M ), spot.Yaw );
+			m.Room.SetGrass( false );   // it hides the foot of the ramps and the tires
+			for ( var side = -1f; side <= 1f; side += 2f )
+			{
+				Walls( m, track.Spots, side, true, track.Short );
+				if ( track.Short != null ) foreach ( var branch in Branches( track.Short ) ) Walls( m, branch, side, false, track );
+			}
+		}
+		for ( var loop = track; loop != null; loop = loop.Short )
+		{
+			for ( var i = 0; i < loop.Spots.Count; i++ )
+			{
+				var spot = loop.Spots[i];
+				if ( loop != track && spot.Fork == 0 ) continue;   // the road everyone takes is there once
+				if ( spot.Foot >= 0 ) Deck( m, spot.At, loop.Spots[spot.Foot].At );
+				if ( spot.Block != "" ) Block( m, loop, i );
+			}
+			var color = loop == track ? "#ffffff" : "#ff9040";
+			if ( track.Short != null )
+				foreach ( var branch in Branches( loop ) ) SetLight( m.Room.SpawnText( branch[Math.Min( 10, branch.Count - 1 )].At + Vector3.Up * 130f, loop == track ? "LONG WAY" : "SHORTCUT", color, 60f, 120f ), color, 10f );
 		}
 	}
 
-	/// <summary>A side of the road, walls end to end all around it, each as steep as the ground under it.</summary>
-	void Walls( RaceMatch m, float side )
+	/// <summary>The spots of each branch of the forks, from the one before it to its last.</summary>
+	List<List<RaceSpot>> Branches( RaceTrack track )
 	{
+		var all = new List<List<RaceSpot>>();
+		for ( var i = 1; i < track.Spots.Count; i++ )
+		{
+			if ( track.Spots[i].Fork == 0 ) continue;
+			if ( track.Spots[i - 1].Fork == 0 ) all.Add( new List<RaceSpot> { track.Spots[i - 1] } );
+			all[all.Count - 1].Add( track.Spots[i] );
+		}
+		return all;
+	}
+
+	/// <summary>What stands on the road at a spot, as steep as the road there.</summary>
+	void Block( RaceMatch m, RaceTrack track, int index )
+	{
+		var spot = track.Spots[index];
+		var count = track.Spots.Count;
+		var left = Rotation.FromYaw( spot.Yaw ).Left;
+		if ( spot.Block == "tires" )
+			for ( var i = 0; i < 4; i++ ) m.Room.SpawnProp( Tires, Ground( m, spot.At + left * spot.Side * (0.9f + 1.4f * i) * M ), spot.Yaw );
+		else if ( spot.Block == "spools" )
+		{
+			m.Room.SpawnProp( Spool, Ground( m, spot.At + left * 3.4f * M ), spot.Yaw );
+			m.Room.SpawnProp( Spool, Ground( m, spot.At - left * 3.4f * M ), spot.Yaw );
+		}
+		else if ( spot.Block == "container" )
+		{
+			var way = track.Spots[(index + 2) % count].At - track.Spots[(index + count - 2) % count].At;
+			m.Room.SpawnProp( Container, Ground( m, spot.At + left * spot.Side * 3f * M ), spot.Yaw, true, MathF.Atan2( -way.z, way.WithZ( 0f ).Length ) * 180f / MathF.PI );
+		}
+	}
+
+	/// <summary>A side of the road, walls end to end all along it, each as steep as the ground under it; none across the other way round.</summary>
+	void Walls( RaceMatch m, List<RaceSpot> spots, float side, bool closed, RaceTrack other )
+	{
+		var road = new List<Vector3>();   // the middle of the branches of the other way
+		if ( other != null ) foreach ( var spot in other.Spots ) if ( spot.Fork > 0 ) road.Add( spot.At.WithZ( 0f ) );
 		var edge = new List<Vector3>();
-		foreach ( var spot in m.Track.Spots ) edge.Add( spot.At + Vector3.Down * spot.Up * M + Rotation.FromYaw( spot.Yaw ).Left * side * (HalfRoad + 0.2f) * M );
+		foreach ( var spot in spots ) edge.Add( spot.At + Vector3.Down * spot.Up * M + Rotation.FromYaw( spot.Yaw ).Left * side * (HalfRoad + 0.2f) * M );
+		var parts = closed ? edge.Count : edge.Count - 1;
 		var total = 0f;
-		for ( var i = 0; i < edge.Count; i++ ) total += (edge[(i + 1) % edge.Count] - edge[i]).WithZ( 0f ).Length;
+		for ( var i = 0; i < parts; i++ ) total += (edge[(i + 1) % edge.Count] - edge[i]).WithZ( 0f ).Length;
 		var count = (int)MathF.Ceiling( total / (9.6f * M) );
 		var joints = new List<Vector3>();
+		var across = new List<bool>();
 		var next = 0f;   // from this spot to the next joint
-		for ( var i = 0; i < edge.Count; i++ )
+		for ( var i = 0; i < parts; i++ )
 		{
 			var way = edge[(i + 1) % edge.Count] - edge[i];
 			var length = way.WithZ( 0f ).Length;
+			var meet = false;   // the two ways only meet near a fork
+			for ( var k = i - 5; k <= i + 5 && road.Count > 0; k++ ) if ( spots[(k + spots.Count) % spots.Count].Fork > 0 ) meet = true;
 			while ( next < length && joints.Count < count )
 			{
 				joints.Add( Ground( m, edge[i] + way * (next / length) ) );
+				across.Add( meet && OnRoad( road, joints[joints.Count - 1] ) );
 				next += total / count;
 			}
 			next -= length;
 		}
-		for ( var i = 0; i < joints.Count; i++ )
+		if ( !closed )
 		{
+			joints.Add( Ground( m, edge[edge.Count - 1] ) );
+			across.Add( OnRoad( road, edge[edge.Count - 1] ) );
+		}
+		for ( var i = 0; i < (closed ? joints.Count : joints.Count - 1); i++ )
+		{
+			if ( across[i] || across[(i + 1) % joints.Count] ) continue;
 			var way = joints[(i + 1) % joints.Count] - joints[i];
 			var slope = MathF.Atan2( way.z, way.WithZ( 0f ).Length ) * 180f / MathF.PI;
 			m.Room.SpawnProp( SideWall, joints[i] + way * 0.5f + Vector3.Down * 2.8f * M, Rotation.LookAt( way.WithZ( 0f ) ).Yaw() + 90f, true, 0f, -slope );
 		}
+	}
+
+	bool OnRoad( List<Vector3> road, Vector3 at )
+	{
+		foreach ( var middle in road ) if ( at.WithZ( 0f ).Distance( middle ) < (HalfRoad - 0.5f) * M ) return true;
+		return false;
 	}
 
 	/// <summary>A ramp or a landing, from its top down to the ground and under it: two slabs side by side, 11.6 m in all.</summary>
@@ -997,28 +1251,42 @@ public class Race : RustPlugin
 	{
 		meters = meters % track.Meters;
 		if ( meters < 0f ) meters += track.Meters;
-		var best = 0;
-		for ( var i = 0; i < track.Spots.Count; i++ ) if ( track.Spots[i].Along <= meters ) best = i;
-		return best;
+		var low = 0;
+		var high = track.Spots.Count - 1;
+		while ( low < high )
+		{
+			var middle = (low + high + 1) / 2;
+			if ( track.Spots[middle].Along <= meters ) low = middle;
+			else high = middle - 1;
+		}
+		return low;
 	}
 
-	/// <summary>On its roof or its side, off the assembled track, or down in the gap of a jump: it does not get out of there by itself.</summary>
+	/// <summary>On its roof or its side, off both ways of an assembled track, or down in the gap of a jump: it does not get out of there by itself.</summary>
 	bool Lost( RaceMatch m, RacePlayer f )
 	{
 		if ( f.Car.WorldRotation.Up.z < 0f || (f.Car.Tipped && f.Car.TrackedSpeed < 3f * M) ) return true;
 		if ( m.Track == null ) return false;
-		var spots = m.Track.Spots;
 		var at = f.Car.WorldPosition;
-		var near = f.Spot;
+		f.Spot = Nearest( m.Track, f.Spot, at );
+		if ( m.Track.Short != null ) f.Cut = Nearest( m.Track.Short, f.Cut, at );
+		// beside a road of the island there is the island
+		return m.Circuit.Road.Count == 0 && Off( m.Track.Spots[f.Spot], at ) && (m.Track.Short == null || Off( m.Track.Short.Spots[f.Cut], at ));
+	}
+
+	int Nearest( RaceTrack track, int from, Vector3 at )
+	{
+		var spots = track.Spots;
+		var near = from;
 		for ( var i = -10; i <= 20; i++ )   // around the last one: the other side of the lap may pass close by
 		{
-			var index = (f.Spot + i + spots.Count * 10) % spots.Count;
+			var index = (from + i + spots.Count * 10) % spots.Count;
 			if ( (spots[index].At - at).WithZ( 0f ).Length < (spots[near].At - at).WithZ( 0f ).Length ) near = index;
 		}
-		f.Spot = near;
-		var spot = spots[near];
-		return (spot.At - at).WithZ( 0f ).Length > (HalfRoad + 1f) * M || (spot.Up > 1f && spot.At.z - at.z > spot.Up * 0.6f * M);
+		return near;
 	}
+
+	bool Off( RaceSpot spot, Vector3 at ) => (spot.At - at).WithZ( 0f ).Length > (HalfRoad + 1f) * M || (spot.Up > 1f && spot.At.z - at.z > spot.Up * 0.6f * M);
 
 	/// <summary>Five times a second: a car that cannot go on for 3 seconds is put back at the last checkpoint.</summary>
 	void Rescue( RaceMatch m, RacePlayer f )
@@ -1153,7 +1421,7 @@ public class Race : RustPlugin
 			ShowNext( m, f );
 			SetButton( p, "reset", "Back to the last checkpoint", "/race reset", 4 );
 			SetMinimap( p, new PluginMinimap { Meters = 400f, Vehicles = true, Monuments = false, Beds = false } );
-			Notify( p, new PluginNotice { Id = "race", Style = "banner", Place = "top", Title = m.Circuit.Name, Text = LapsOf( m ) + (flies ? ". Through every ring, in order" : "") + ". Stuck: plugin key 4 (N) or /race reset", Icon = "sports_score", Color = Accent, Seconds = _config.GridSeconds - 1f, Sound = "plugin_start" } );
+			Notify( p, new PluginNotice { Id = "race", Style = "banner", Place = "top", Title = m.Circuit.Name, Text = LapsOf( m ) + (flies ? ". Through every ring, in order" : m.Vehicle == ByCar ? ". Shift: boost" : "") + ". Stuck: plugin key 4 (N) or /race reset", Icon = "sports_score", Color = Accent, Seconds = _config.GridSeconds - 1f, Sound = "plugin_start" } );
 		}
 		CheckDone( m );
 		if ( m.In.Count > 0 ) AddBots( m );
@@ -1254,10 +1522,14 @@ public class Race : RustPlugin
 		{
 			var f = new RacePlayer { Bot = _names[i], Slot = m.In.Count + i, Pace = Game.Random.Float( 0.7f, 1f ) };
 			f.Passed.Add( 0f );
+			f.Dares = Dares( f );
 			m.Bots.Add( f );
 			Place( m, f );
 		}
 	}
+
+	/// <summary>The fast bots take the short ways, two laps out of three.</summary>
+	bool Dares( RacePlayer f ) => f.Pace > 0.85f && Game.Random.Float( 0f, 1f ) < 0.67f;
 
 	/// <summary>Five times a second: to its next checkpoint. Stuck for 8 seconds, or without its car: back at the last one.</summary>
 	void Drive( RaceMatch m, RacePlayer f )
@@ -1277,11 +1549,62 @@ public class Race : RustPlugin
 		var best = 0;
 		foreach ( var other in m.In.Values ) if ( !other.Done ) best = Math.Max( best, other.Passed.Count );
 		var pace = best == 0 ? f.Pace : Math.Clamp( f.Pace + (best - f.Passed.Count) * 0.07f, 0.6f, 1f );
-		if ( m.Track == null ) { f.Car.DriveTo( Gate( m, f.Passed.Count ), Gate( m, f.Passed.Count + 1 ), pace ); return; }
-		// along the middle of the road, looking further ahead the faster it goes
-		var here = m.Track.Spots[f.Spot].Along;
+		var gate = Gate( m, f.Passed.Count );
+		if ( m.Track == null )
+		{
+			Push( m, f, Meters( f.Car.WorldPosition, gate ) > 50, gate );
+			f.Car.DriveTo( gate, Gate( m, f.Passed.Count + 1 ), f.Pushes ? 1f : pace );
+			return;
+		}
+		// along the road, looking further ahead the faster it goes
+		var dares = f.Dares && m.Track.Short != null;
+		var track = dares ? m.Track.Short : m.Track;
+		var here = track.Spots[dares ? f.Cut : f.Spot];
+		if ( dares && here.Fork > 0 ) pace = Math.Max( pace, 0.85f );   // slower, it would fall short of the far side of a jump
 		var ahead = 8f + Math.Max( 0f, f.Car.ForwardSpeed ) * 0.6f;
-		f.Car.DriveTo( m.Track.Spots[SpotAt( m.Track, here + ahead )].At, m.Track.Spots[SpotAt( m.Track, here + ahead * 2f )].At, pace );
+		var to = track.Spots[SpotAt( track, here.Along + ahead )];
+		var far = track.Spots[SpotAt( track, here.Along + 55f )];
+		Push( m, f, MathF.Cos( (far.Yaw - here.Yaw) * MathF.PI / 180f ) > 0.99f && here.Aside == 0f && to.Aside == 0f, far.At );
+		f.Car.DriveTo( Beside( to ), Beside( track.Spots[SpotAt( track, here.Along + ahead * 2f )] ), f.Pushes ? 1f : pace );
+	}
+
+	/// <summary>Where a bot passes at a spot: the middle of the road, or beside what stands on it.</summary>
+	Vector3 Beside( RaceSpot spot ) => spot.At + Rotation.FromYaw( spot.Yaw ).Left * spot.Aside * M;
+
+	/// <summary>A bot boosts where the road is straight up to a point, from a full gauge to its last drops. The game leaves the boost to players: the
+	/// server, which drives the bots' cars, adds the speed by hand.</summary>
+	void Push( RaceMatch m, RacePlayer f, bool straight, Vector3 to )
+	{
+		var nose = f.Car.WorldRotation.Forward;
+		f.Pushes = m.Vehicle == ByCar && straight && f.Boost > (f.Pushes ? 0.1f : 0.9f) && nose.Dot( (to - f.Car.WorldPosition).Normal ) > 0.97f;
+		if ( f.Pushes && f.Car.Driveable && f.Car.ForwardSpeed > 5f && f.Car.ForwardSpeed < 25f ) f.Car.Body.Velocity += nose * 0.5f * M;
+	}
+
+	/// <summary>Five times a second: the gauge empties while the car boosts, else it fills up.</summary>
+	void Boost( RaceMatch m, RacePlayer f )
+	{
+		if ( m.Vehicle != ByCar || f.Car == null || !f.Car.IsValid() ) return;
+		if ( !f.Empty && (f.P == null ? f.Pushes : f.Car.Boosting && f.Car.Driver == f.P) ) f.Boost = Math.Max( 0f, f.Boost - 0.2f / BoostSeconds );
+		else f.Boost = Math.Min( 1f, f.Boost + 0.2f / BoostRefill );
+		f.Empty = f.Boost <= 0f || (f.Empty && f.Boost < BoostAtGate);
+		f.Car.NoBoost = f.Empty;
+		if ( f.P != null ) ShowBoost( f );
+	}
+
+	/// <summary>Sent again only when the bar moves by a 20th.</summary>
+	void ShowBoost( RacePlayer f )
+	{
+		var gauge = (int)MathF.Ceiling( f.Boost * 20f );
+		if ( gauge == f.Gauge ) return;
+		f.Gauge = gauge;
+		SetHud( f.P, "boost", new PluginHudBlock { X = 50, Y = 88, Look = "pill", Icon = "bolt", IconSize = 20, Row = true, Color = f.Empty ? "#ff5040" : gauge <= 5 ? "#ffd200" : Accent,
+			Text = f.Empty ? "<b>Recharging</b>" : "Boost: <b>Shift</b>", Bar = gauge / 20f, BarCss = "width: 180px" } );
+	}
+
+	void HideBoost( RacePlayer f )
+	{
+		RemoveHud( f.P, "boost" );
+		f.Gauge = -1;
 	}
 
 	/// <summary>A bot's car goes with its driver.</summary>
@@ -1319,7 +1642,13 @@ public class Race : RustPlugin
 		else if ( m.Track == null ) at -= way * behind * M;
 		else
 		{
-			f.Spot = passed == 1 ? SpotAt( m.Track, -behind ) : m.Track.Gates[(passed - 1) % m.Track.Gates.Count];
+			AtGate( m, f );
+			if ( passed > 1 ) f.Dares = false;   // a bot that fell on a short way takes the long one
+			else
+			{
+				f.Spot = SpotAt( m.Track, -behind );
+				if ( m.Track.Short != null ) f.Cut = SpotAt( m.Track.Short, -behind );
+			}
 			at = m.Track.Spots[f.Spot].At;
 			yaw = m.Track.Spots[f.Spot].Yaw;
 		}
@@ -1344,6 +1673,14 @@ public class Race : RustPlugin
 		f.P.Bleeding = 0f;
 		f.P.Teleport( Ground( m, at + left * 90f ) + Vector3.Up * 10f );
 		LookAt( f.P, at + Vector3.Up * 40f );
+	}
+
+	/// <summary>At the checkpoint they passed last, on both ways round.</summary>
+	void AtGate( RaceMatch m, RacePlayer f )
+	{
+		var gate = (f.Passed.Count - 1) % m.Track.Gates.Count;
+		f.Spot = m.Track.Gates[gate];
+		if ( m.Track.Short != null ) f.Cut = m.Track.Short.Gates[gate];
 	}
 
 	/// <summary>The ground under a point, for this room: what was built or parked on the island is not there.</summary>
@@ -1387,6 +1724,7 @@ public class Race : RustPlugin
 			{
 				if ( m.State == "race" && !f.Done ) Follow( m, f );
 				if ( m.State == "race" && !f.Done ) Rescue( m, f );
+				if ( m.State == "race" && !f.Done ) Boost( m, f );
 			}
 			if ( _ticks % 5 == 0 ) Second( m );
 		}
@@ -1472,10 +1810,13 @@ public class Race : RustPlugin
 	void Pass( RaceMatch m, RacePlayer f, float time )
 	{
 		f.Passed.Add( time );
+		if ( m.Track != null ) AtGate( m, f );
+		f.Boost = Math.Min( 1f, f.Boost + BoostAtGate );
 		var gates = m.Gates.Count;
 		var lapDone = (f.Passed.Count - 1) % gates == 0;
 		if ( f.P == null )
 		{
+			if ( lapDone ) f.Dares = Dares( f );
 			if ( f.Passed.Count == Total( m ) ) BotDone( m, f );
 			return;
 		}
@@ -1489,6 +1830,7 @@ public class Race : RustPlugin
 			return;
 		}
 		f.Done = true;
+		HideBoost( f );
 		RemoveMarker( f.P, "next" );
 		m.Places++;
 		var place = m.Places;
@@ -1605,6 +1947,7 @@ public class Race : RustPlugin
 	{
 		if ( m.State == "race" ) ShowCards( m );
 		m.State = "over";
+		foreach ( var f in m.In.Values ) HideBoost( f );
 		foreach ( var f in m.Bots ) if ( f.Car != null && f.Car.IsValid() ) f.Car.StopDriving();
 		foreach ( var f in m.In.Values )
 			if ( !f.Done ) Notify( f.P, new PluginNotice { Id = "race", Style = "banner", Place = "top", Title = "The race is over", Text = "Back home in {time}", Icon = "sports_score", Color = Accent, Seconds = 7f, Sound = "plugin_lose" } );
@@ -1641,6 +1984,7 @@ public class Race : RustPlugin
 	void TakeOut( RaceMatch m, RustPlayer p )
 	{
 		var car = m.In[p.SteamId].Car;
+		HideBoost( m.In[p.SteamId] );
 		m.In.Remove( p.SteamId );
 		if ( car != null ) RemoveVehicle( car );   // they get out first: the room then puts them back on foot
 		RemoveHud( p, "card" );
@@ -1686,6 +2030,7 @@ public class Race : RustPlugin
 	{
 		TakeOut( m, p );   // first: the room respawns the dead, who must not get the hooks of a player here
 		m.Room.Remove( p );
+		CloseNotice( p, "end" );   // its time left is of this race
 	}
 
 	long LastWipe()

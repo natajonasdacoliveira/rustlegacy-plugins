@@ -1,6 +1,8 @@
 // BattleRoyale: jump, loot, and be the last one alive. /br opens the Games window: join a match, watch one, or create yours. A plane flies everyone over a
-// round zone with a Rock: Space to jump, Space again for the parachute. Weapons, armor and medkits lie in crates, the loot and animals of
-// that part of the island are there too, and two airdrops fall during the match. The wall closes step by step; toxic gas covers the rest of the island and kills.
+// round zone with a Rock: Space to jump, Space again for the parachute. Weapons, armor and medkits lie in crates, the loot, wolves and bears of
+// that part of the island are there too, and two airdrops fall during the match. Camps of barricades, houses of the rad towns and open bases of one
+// floor fill the zone, never twice the same, with loot inside and zombies around, who drop some too. A gun found may carry attachments.
+// The wall closes step by step; toxic gas covers the rest of the island and kills.
 // One life: the last one standing wins, the fallen watch.
 // A match waits for enough players (2 for a private one), who go on with their survival meanwhile. Several run at once, even in the same
 // place: each has its own room (PluginRoom), that the island and the other matches never see, hear or touch.
@@ -33,7 +35,7 @@ public class BrCrate
 
 public class BrConfig
 {
-	/// <summary>Matches at the same time, those that wait for players too. Each has its own crates and animals.</summary>
+	/// <summary>Matches at the same time, those that wait for players too. Each has its own crates, bases and animals.</summary>
 	public int MaxMatches { get; set; } = 8;
 	/// <summary>Players create matches; false: only admins.</summary>
 	public bool PlayersCreate { get; set; } = true;
@@ -59,6 +61,18 @@ public class BrConfig
 	/// <summary>Crates in the zone, and more for each player.</summary>
 	public int Crates { get; set; } = 40;
 	public int CratesPerPlayer { get; set; } = 3;
+	/// <summary>Barricades, containers, barrels... in the widest zone, 400 at most; a smaller one has its share. They stand in camps. 0: none.</summary>
+	public int Props { get; set; } = 240;
+	/// <summary>Open bases of one floor, and houses of the rad towns, in the widest zone (20 and 12 at most). Hilly ground takes fewer.</summary>
+	public int Bases { get; set; } = 10;
+	public int Houses { get; set; } = 7;
+	/// <summary>Props and base pieces in all the matches together: the next match gets at most 60 % of what is left.</summary>
+	public int MaxObjects { get; set; } = 1500;
+	/// <summary>Zombies around them in the widest zone (60 at most), and in all the matches together. They drop what a crate of Loot holds.</summary>
+	public int Zombies { get; set; } = 24;
+	public int MaxZombies { get; set; } = 72;
+	/// <summary>0 to 1: how often a gun found has a silencer, a holo sight, a laser or a flashlight; one in five of these has two, one in twenty three.</summary>
+	public float AttachmentChance { get; set; } = 0.35f;
 	/// <summary>Players at the start of a public match for the prize and the best survivors: two friends cannot farm them.</summary>
 	public int PrizePlayers { get; set; } = 4;
 	/// <summary>Minutes before a player gets the prize again.</summary>
@@ -121,6 +135,14 @@ public class BrBot
 	public float Until { get; set; }
 }
 
+/// <summary>A camp, a house or a base of the zone.</summary>
+public class BrSpot
+{
+	public Vector3 At { get; set; }
+	/// <summary>From its middle to its furthest corner.</summary>
+	public float Meters { get; set; }
+}
+
 public class BrMatch
 {
 	/// <summary>The time of day picked for it (SkyFields), null: the day.</summary>
@@ -149,6 +171,18 @@ public class BrMatch
 	public List<ItemContainer> Crates { get; set; } = new List<ItemContainer>();
 	/// <summary>Crate id → the color of what it holds.</summary>
 	public Dictionary<string, string> Colors { get; set; } = new Dictionary<string, string>();
+	/// <summary>What is still to build: "house", "base", "cover", "camp", "zombie", "crate"; and the places tried for the first one.</summary>
+	public List<string> Jobs { get; set; } = new List<string>();
+	public int Tries { get; set; }
+	public List<BrSpot> Spots { get; set; } = new List<BrSpot>();
+	/// <summary>Floors in the houses and bases where a crate can still go.</summary>
+	public List<Vector3> Inside { get; set; } = new List<Vector3>();
+	/// <summary>Props and base pieces built, and how many it may have.</summary>
+	public int Objects { get; set; }
+	public int MaxObjects { get; set; }
+	public List<Animal> Zombies { get; set; } = new List<Animal>();
+	/// <summary>Crates a bot did not get to in time, behind walls maybe: the bots leave them to the players.</summary>
+	public List<ItemContainer> Unreached { get; set; } = new List<ItemContainer>();
 	/// <summary>Fighters at the start, bots too; 1 is an admin's practice.</summary>
 	public int Started { get; set; }
 	/// <summary>Players at the start.</summary>
@@ -186,6 +220,8 @@ public class BattleRoyale : RustPlugin
 	const float CrateMeters = 100f;
 	/// <summary>Meters from which a supply crate needs no marker.</summary>
 	const float SupplyNear = 25f;
+	/// <summary>The highest step from the ground to a doorway: a jump.</summary>
+	const float DoorStep = 0.95f * 39.37f;
 
 	public override string Description => "Battle royale: jump from the plane with a Rock, find crates, stay in the circle, one winner. /br";
 
@@ -198,6 +234,33 @@ public class BattleRoyale : RustPlugin
 	readonly Dictionary<string, string> _shown = new Dictionary<string, string>();
 	/// <summary>SteamID → the icons on that player's minimap and compass.</summary>
 	readonly Dictionary<string, List<string>> _icons = new Dictionary<string, List<string>>();
+	/// <summary>Buildings of the rad towns, and the meters their ground may rise: they stand on its lowest point. The first ones have no floor of
+	/// their own; the floor of the last two is 0.7 m up.</summary>
+	readonly List<string> _houses = new List<string> { "shackbrick 0.8", "shackconcrete 0.8", "buid_c2_01 0.8", "bunker 0.7", "shedgaragebroken 1", "guardtower 0.55", "smallapartment 0.55" };
+	/// <summary>Small scenes in the open. For each piece its model, meters from the middle along two axes, and its yaw (a barricade is 3 m long that way).</summary>
+	readonly List<string> _cover = new List<string>
+	{
+		"barricade 4 0 90; barricade -2 3.5 30; barricade -2 -3.5 -30; barrelred 0.6 0.5; pallet -0.8 -0.6 20",
+		"barricade 0 0; barricade 3.6 1 15; barricade -3.6 -1 10; tirestack1 1.6 -1.6; barrelgreen -1.5 1.7",
+		"barricade 0 0; barricade 3 3 90; barricade -3 2.6 60; barricade 0.5 5.8 10; barricade -3.4 -2.8 120; barricade 3.6 -2.6 40",
+		"barricade 0 2 8; barricade 0 -2 -8; barricade 5 3 70; barricade -5 -3 70; barrelwhiterust1 1.8 0",
+		"woodspikewall 0 3; woodspikewall 0 -3 180; barricade 4.3 0 90; barricade -4.3 0 90; campfire 0 0",
+	};
+	readonly List<string> _camps = new List<string>
+	{
+		"containerredclosed 0 0; barrelgreen 5.6 0.6; barrelred 5.7 -0.6 40; barricade -6.6 2 70; tirestack1 1 2.7; pallet -2 -3.2 12; barricade 3 -5 5",
+		"container_b3_01 0 0; barricade 5 4 60; barricade 5 -4 110; barrelwhiterust1 3.6 0; longpallet -4.4 1 90; barrelred -3.6 -2.5",
+		"container_a3_02 0 0; containerredclosed 1 6.5 25; barricade -7 4 100; barrelgreen 6.2 -1; barrelgreen 6.3 -2 60; barricade 2 -5.5",
+		"oiltankrusty2 0 0; barrelred 4.6 3; barrelred 4.7 1.9 50; barricade -5.5 -3 80; barricade 5.8 -4 100; tirestack1 -4.5 2",
+		"concretewall2 0 0; concretewall2 5.5 5.4 90; barricade 4 -3.5 45; barrelgreen 1 3.6; barrelwhiterust1 1 2.5 70; barricade 8 1 90",
+		"wood_shelter 0 0; campfire 0 -3.2; woodbox 3.4 0.5 90; barricade 4.5 -4 120; barricade -4.5 -4 60; woodpile -4.6 1 90",
+		"spool_a1_01 0 0; pallet 2.9 0.5 15; barrelred 0.4 2.3; barrelgreen -0.7 2.4 60; barricade 0 -3.4; barricade -4 1 80; longpallet 3 3.6 30",
+		"models/legacy/catamount/catamount_wreck.vmdl 0 0; tirestack1 0 2.4; tire_a1_03 -1.9 -2.7; barricade 4.9 1 100; barricade -5 -1 75; barrelred 1.5 -2.3",
+		"largewoodspikewall 0 0; largewoodspikewall 7.6 2.8 35; barricade -5.8 0.5 160; barrelwhiterust1 1 1.9; barrelgreen 2 2 30; woodpile -2.5 3.2 10",
+	};
+	readonly List<string> _attachments = new List<string> { "Silencer", "Holo sight", "Laser Sight", "Flashlight Mod" };
+	/// <summary>The highest ground under the last thing <see cref="Seat"/> found a place for.</summary>
+	float _high;
 	/// <summary>RealTime of the last call for players.</summary>
 	float _saidAt = -1000f;
 
@@ -220,6 +283,13 @@ public class BattleRoyale : RustPlugin
 		_config.Steps = Math.Clamp( _config.Steps, 1, 20 );
 		_config.Radius = Math.Clamp( _config.Radius, 50f, 1000f );
 		_config.LastRadius = Math.Clamp( _config.LastRadius, 3f, _config.Radius );
+		_config.Props = Math.Clamp( _config.Props, 0, 400 );
+		_config.Bases = Math.Clamp( _config.Bases, 0, 20 );
+		_config.Houses = Math.Clamp( _config.Houses, 0, 12 );
+		_config.MaxObjects = Math.Clamp( _config.MaxObjects, 0, 5000 );
+		_config.Zombies = Math.Clamp( _config.Zombies, 0, 60 );
+		_config.MaxZombies = Math.Clamp( _config.MaxZombies, 0, 200 );
+		_config.AttachmentChance = Math.Clamp( _config.AttachmentChance, 0f, 1f );
 		_data = LoadData<BrData>();
 		AddCommand( "br", OnCommand, "Battle Royale: jump, loot, be the last one alive", false, "join | leave | top" );
 		AddTile( new PluginTile { Label = "Battle Royale", Command = "/br", Icon = "local_fire_department", Category = "Play", Description = "Jump, loot, be the last one alive" } );
@@ -568,7 +638,7 @@ public class BattleRoyale : RustPlugin
 		m.Plane = m.Room.SpawnPlane( m.Center, m.Radius * JumpPart, Game.Random.Float( 0f, 360f ), PlaneSpeed );
 		AddBots( m );
 		m.Started = m.Real + m.Bots.Count;
-		SpawnCrates( m );
+		Furnish( m );
 		foreach ( var f in m.In.Values )
 		{
 			if ( m.Plane == null || !Board( f.P, m.Plane ) ) DropIn( m, f.P );
@@ -649,28 +719,353 @@ public class BattleRoyale : RustPlugin
 		return item.Kind == ItemKind.Medical ? "#4dff6a" : "#ffe640";
 	}
 
-	void SpawnCrates( BrMatch m )
+	// ------------------------------------------------------------------ what stands in the zone
+
+	/// <summary>Houses and bases first, which need the most room; the crates last, some of them inside. All of it is there before anyone lands.</summary>
+	void Furnish( BrMatch m )
+	{
+		var others = 0;
+		foreach ( var other in _matches ) others += other.Objects;
+		m.MaxObjects = Math.Max( 0, (_config.MaxObjects - others) * 3 / 5 );
+		var share = Math.Min( 1f, m.Radius / _config.Radius );
+		AddJobs( m, "house", _config.Houses * share );
+		AddJobs( m, "base", _config.Bases * share );
+		// a scene is about 6 props, the last one of three is a camp
+		for ( var i = 0; i < _config.Props * share / 6f; i++ ) m.Jobs.Add( i % 3 == 2 ? "camp" : "cover" );
+		AddJobs( m, "zombie", _config.Zombies * share );
+		AddJobs( m, "crate", Math.Clamp( _config.Crates + _config.CratesPerPlayer * m.Started, 0, 200 ) );
+		BuildNext( m );
+	}
+
+	void AddJobs( BrMatch m, string job, float count )
+	{
+		for ( var i = 0; i < count; i++ ) m.Jobs.Add( job );
+	}
+
+	/// <summary>Ten times a second, a few places tried and a few things built: the whole zone in one frame would freeze the server.</summary>
+	void BuildNext( BrMatch m )
+	{
+		if ( m.State != "play" || m.Jobs.Count == 0 || !_matches.Contains( m ) ) return;
+		After( 0.1f, () => BuildNext( m ) );
+		for ( var work = 0; work < 24 && m.Jobs.Count > 0; work++ )
+		{
+			var job = m.Jobs[0];
+			m.Tries++;
+			if ( m.Tries <= (job == "house" ? 150 : job == "base" ? 60 : 30) && !Build( m, job ) ) continue;
+			work += job == "house" || job == "base" ? 12 : job == "crate" ? 2 : 5;
+			m.Jobs.RemoveAt( 0 );
+			m.Tries = 0;
+		}
+	}
+
+	/// <summary>One try at a random place; false: not there.</summary>
+	bool Build( BrMatch m, string job )
+	{
+		if ( job == "crate" ) { SpawnCrate( m ); return true; }
+		if ( job == "zombie" ) { SpawnZombie( m ); return true; }
+		if ( m.Objects >= m.MaxObjects ) { m.Tries = 1000; return false; }
+		var yaw = Game.Random.Float( 0f, 360f );
+		var at = m.Center + Rotation.FromYaw( Game.Random.Float( 0f, 360f ) ).Forward * MathF.Sqrt( Game.Random.Float( 0f, 1f ) ) * m.Radius * 0.92f * 39.37f;
+		var ground = OpenGround.Under( Scene, at.x, at.y, m.Room.Id );
+		if ( ground.Normal.z < (job == "house" ? 0.99f : 0.95f) || !OnLand( m, ground ) ) return false;
+		at = ground.EndPosition;
+		foreach ( var spot in m.Spots ) if ( Flat( spot.At, at ) < spot.Meters + 16f ) return false;
+		var meters = job == "house" ? BuildHouse( m, at, yaw ) : job == "base" ? BuildBase( m, at, yaw ) : BuildScene( m, at, yaw, job == "camp" ? _camps : _cover );
+		if ( meters > 0f ) m.Spots.Add( new BrSpot { At = at, Meters = meters } );
+		return meters > 0f;
+	}
+
+	/// <summary>The island's ground, dry, and not the road, which has no collision.</summary>
+	bool OnLand( BrMatch m, SceneTraceResult hit ) =>
+		hit.Hit && hit.Component is Terrain && Waters.IsDry( Scene, hit.EndPosition, 20f, m.Room.Id ) && !(FlatGrass.OnLegacyIsland && RoadFootprint.Contains( hit.EndPosition.x, hit.EndPosition.y ));
+
+	/// <summary>Where a box of this size, around this point, stands on the lowest ground under it: the open ground of the island everywhere, that rises by
+	/// that many meters at most, and no tree, rock, wall or thing already built in it. Null: not here.</summary>
+	Vector3? Seat( BrMatch m, Vector3 at, float yaw, BBox box, float rise )
+	{
+		var turn = Rotation.FromYaw( yaw );
+		var nx = Math.Clamp( (int)(box.Size.x / (3f * 39.37f)) + 2, 2, 9 );
+		var ny = Math.Clamp( (int)(box.Size.y / (3f * 39.37f)) + 2, 2, 9 );
+		var low = float.MaxValue;
+		_high = float.MinValue;
+		for ( var i = 0; i < nx; i++ )
+		{
+			for ( var j = 0; j < ny; j++ )
+			{
+				var point = at + turn * new Vector3( box.Mins.x + box.Size.x * i / (nx - 1), box.Mins.y + box.Size.y * j / (ny - 1), 0f );
+				var hit = OpenGround.Under( Scene, point.x, point.y, m.Room.Id );
+				if ( !OnLand( m, hit ) ) return null;
+				low = Math.Min( low, hit.EndPosition.z );
+				_high = Math.Max( _high, hit.EndPosition.z );
+				if ( _high - low > rise * 39.37f ) return null;
+			}
+		}
+		var seat = at.WithZ( low );
+		var body = new BBox( box.Mins.WithZ( _high - low + 10f ), box.Maxs.WithZ( _high - low + Math.Max( 20f, box.Maxs.z ) ) );
+		return Blocked( m, body, seat, turn ) ? null : seat;
+	}
+
+	bool Blocked( BrMatch m, BBox body, Vector3 at, Rotation turn )
+	{
+		var hit = RoomTrace.RunIn( Scene.Trace.Box( body, at, at ).Rotated( turn ).WithoutTags( "player", "hostilebot", "animal", "trigger", "ragdoll" ), m.Room.Id );
+		return hit.Hit || hit.StartedSolid;
+	}
+
+	/// <summary>A model of the game on the ground; null: it does not fit there.</summary>
+	Vector3? Place( BrMatch m, string path, Vector3 at, float yaw, float rise, float around )
+	{
+		var bounds = Model.Load( path ).Bounds;
+		var gap = new Vector3( around, around, 0f ) * 39.37f;
+		var seat = Seat( m, at, yaw, new BBox( bounds.Mins - gap, bounds.Maxs + gap ), rise );
+		if ( seat == null ) return null;
+		// what a model has under its origin is made to be in the ground; a foot above it goes down to it
+		m.Room.SpawnProp( path, seat.Value + Vector3.Down * (Math.Max( 0f, bounds.Mins.z ) + 2f), yaw, true );
+		m.Objects++;
+		return seat;
+	}
+
+	/// <summary>Meters from its middle to its corners, 0: it does not fit. The same for the other two.</summary>
+	float BuildHouse( BrMatch m, Vector3 at, float yaw )
+	{
+		var words = _houses[Game.Random.Int( 0, _houses.Count - 1 )].Split( ' ' );
+		var path = $"models/legacy/{words[0]}/{words[0]}.vmdl";
+		var seat = Place( m, path, at, yaw, words[1].ToFloat(), 1f );
+		if ( seat == null ) return 0f;
+		var half = Model.Load( path ).Bounds.Size * 0.5f;
+		var turn = Rotation.FromYaw( yaw );
+		// a floor with room for a crate and who opens it, around the middle: away from the walls
+		for ( var i = 0; i < 8; i++ )
+		{
+			var over = seat.Value + turn * new Vector3( half.x * Game.Random.Float( -0.5f, 0.5f ), half.y * Game.Random.Float( -0.5f, 0.5f ), 1.8f * 39.37f );
+			var floor = RoomTrace.RunIn( Scene.Trace.Ray( over, over + Vector3.Down * 2f * 39.37f ).WithoutTags( "player", "hostilebot", "animal", "trigger" ), m.Room.Id );
+			if ( !floor.Hit || floor.StartedSolid || floor.Normal.z < 0.9f ) continue;
+			if ( Blocked( m, new BBox( new Vector3( -24f, -24f, 14f ), new Vector3( 24f, 24f, 70f ) ), floor.EndPosition, turn ) ) continue;
+			m.Inside.Add( floor.EndPosition );
+			break;
+		}
+		return half.WithZ( 0f ).Length / 39.37f;
+	}
+
+	/// <summary>A camp or a few barricades. The first piece decides of the place, the others go where they fit.</summary>
+	float BuildScene( BrMatch m, Vector3 at, float yaw, List<string> scenes )
+	{
+		var turn = Rotation.FromYaw( yaw );
+		var first = true;
+		foreach ( var piece in scenes[Game.Random.Int( 0, scenes.Count - 1 )].Split( ';' ) )
+		{
+			var words = piece.Trim().Split( ' ' );
+			var name = words[0] == "barricade" ? "barricade_fence_deployable" : words[0];
+			var spot = at + turn * new Vector3( words[1].ToFloat(), words[2].ToFloat(), 0f ) * 39.37f;
+			var put = Place( m, name.Contains( "/" ) ? name : $"models/legacy/{name}/{name}.vmdl", spot, yaw + (words.Length > 3 ? words[3].ToFloat() : 0f) + Game.Random.Float( -6f, 6f ), 1.1f, 0.05f );
+			if ( put == null && first ) return 0f;
+			first = false;
+		}
+		return 7f;
+	}
+
+	/// <summary>One floor of 2 to 6 cells in wood or metal, drawn anew each time: doorways without doors, windows, gaps, a roof with holes. Only an opening a
+	/// jump above the ground outside is a way in, and there is one at least; no wall inside shuts a room.</summary>
+	float BuildBase( BrMatch m, Vector3 at, float yaw )
+	{
+		var wide = Game.Random.Int( 2, 3 );
+		var deep = Game.Random.Int( 1, 2 );
+		var half = new Vector3( wide, deep, 0f ) * BuildGrid.Half;
+		var seat = Seat( m, at, yaw, new BBox( half * -1f - new Vector3( 39.37f, 39.37f, 0f ), half + new Vector3( 39.37f, 39.37f, 5f * 39.37f ) ), 1.7f );
+		if ( seat == null ) return 0f;
+		var kind = Game.Random.Int( 0, 1 ) == 0 ? "Wood" : "Metal";
+		var foundation = ItemDatabase.Find( $"{kind} Foundation" );
+		var turn = Rotation.FromYaw( yaw );
+		// the floor 0.3 m over the highest ground: none shows through it
+		var floor = _high + 0.3f * 39.37f;
+		var origin = at - turn * new Vector3( wide - 1, deep - 1, 0f ) * BuildGrid.Half;
+
+		var cells = new List<string>();
+		var cut = wide * deep > 3 && Game.Random.Int( 0, 1 ) == 0;   // an L
+		for ( var x = 0; x < wide; x++ )
+			for ( var y = 0; y < deep; y++ )
+				if ( !cut || x > 0 || y > 0 ) cells.Add( $"{x} {y}" );
+
+		// each edge once: "x y" of the grid → how far its sill is above the ground outside, -1 inside the base
+		var edges = new Dictionary<string, float>();
+		var corners = new List<string>();
+		var door = "";
+		var lowest = float.MaxValue;
+		foreach ( var cell in cells )
+		{
+			var cx = cell.Split( ' ' )[0].ToInt();
+			var cy = cell.Split( ' ' )[1].ToInt();
+			for ( var side = 0; side < 4; side++ )
+			{
+				var dx = side == 0 ? 1 : side == 1 ? -1 : 0;
+				var dy = side == 2 ? 1 : side == 3 ? -1 : 0;
+				var corner = $"{2 * cx + (side < 2 ? 1 : -1)} {2 * cy + (side % 2 == 0 ? 1 : -1)}";
+				if ( !corners.Contains( corner ) ) corners.Add( corner );
+				var edge = $"{2 * cx + dx} {2 * cy + dy}";
+				if ( edges.ContainsKey( edge ) ) continue;
+				edges[edge] = -1f;
+				if ( cells.Contains( $"{cx + dx} {cy + dy}" ) ) continue;
+				var outside = origin + turn * new Vector3( 2f * cx + dx * 1.35f, 2f * cy + dy * 1.35f, 0f ) * BuildGrid.Half;
+				var ground = OpenGround.Under( Scene, outside.x, outside.y, m.Room.Id );
+				edges[edge] = OnLand( m, ground ) ? Math.Max( 0f, floor - ground.EndPosition.z ) : 1000f;
+				if ( edges[edge] >= lowest ) continue;
+				lowest = edges[edge];
+				door = edge;
+			}
+		}
+		if ( lowest > DoorStep ) return 0f;
+
+		var pieces = new List<string>();
+		foreach ( var cell in cells ) pieces.Add( $"Foundation {2 * cell.Split( ' ' )[0].ToInt()} 0 {2 * cell.Split( ' ' )[1].ToInt()}" );
+		foreach ( var corner in corners ) pieces.Add( $"Pillar {corner.Split( ' ' )[0]} 1 {corner.Split( ' ' )[1]}" );
+		foreach ( var edge in edges.Keys )
+		{
+			var draw = Game.Random.Float( 0f, 1f );
+			var wall = edges[edge] < 0f ? (draw < 0.45f ? "Doorway" : "")
+				: edge == door ? "Doorway"
+				: edges[edge] > DoorStep ? (draw < 0.4f ? "Window" : "Wall")
+				: draw < 0.35f ? "Doorway" : draw < 0.5f ? "" : draw < 0.7f ? "Window" : "Wall";
+			if ( wall != "" ) pieces.Add( $"{wall} {edge.Split( ' ' )[0]} 1 {edge.Split( ' ' )[1]}" );
+		}
+		foreach ( var cell in cells ) if ( Game.Random.Float( 0f, 1f ) < 0.8f ) pieces.Add( $"Ceiling {2 * cell.Split( ' ' )[0].ToInt()} 1 {2 * cell.Split( ' ' )[1].ToInt()}" );
+
+		// the same floor as the game's own ready-made bases (StructureMaster.FloorTop): the boards of wood are uneven
+		var top = foundation.PlaceModel.Bounds.Maxs.z - (kind == "Wood" ? 4f : 0f);
+		using ( Rooms.BornIn( m.Room.Id ) )
+		{
+			var built = StructureMaster.Create( Scene, origin.WithZ( floor - top ), yaw );
+			built.OwnerSteamId = "";
+			foreach ( var piece in pieces )
+			{
+				var words = piece.Split( ' ' );
+				built.Spawn( ItemDatabase.Find( $"{kind} {words[0]}" ), words[1].ToInt(), words[2].ToInt(), words[3].ToInt(), 0 );
+			}
+		}
+		m.Objects += pieces.Count;
+		// two bases of three have something in them
+		for ( var i = Game.Random.Int( 0, 2 ); i > 0; i-- )
+		{
+			var cell = cells[Game.Random.Int( 0, cells.Count - 1 )].Split( ' ' );
+			m.Inside.Add( origin.WithZ( floor ) + turn * new Vector3( 2f * cell[0].ToInt() + Game.Random.Float( -0.5f, 0.5f ), 2f * cell[1].ToInt() + Game.Random.Float( -0.5f, 0.5f ), 0f ) * BuildGrid.Half );
+		}
+		return half.Length / 39.37f;
+	}
+
+	/// <summary>By packs of three around what was built: they guard its loot.</summary>
+	void SpawnZombie( BrMatch m )
+	{
+		var all = 0;
+		foreach ( var other in _matches ) all += other.Zombies.Count;
+		if ( all >= _config.MaxZombies ) return;
+		var pack = m.Zombies.Count % 3 > 0 ? m.Zombies[m.Zombies.Count - 1] : null;
+		var by = m.Spots.Count == 0 ? null : m.Spots[Game.Random.Int( 0, m.Spots.Count - 1 )];
+		var spot = pack != null && pack.IsValid ? m.Room.FreeSpot( pack.WorldPosition, 8f ) : by != null ? m.Room.FreeSpot( by.At, by.Meters + 6f ) : m.Room.FreeSpot( m.Center, m.Radius * 0.9f );
+		if ( spot == null ) return;
+		var born = m.Room.SpawnMob( Game.Random.Int( 0, 3 ) == 0 ? "Slow Zombie" : "Zombie", spot.Value + Vector3.Up * 10f );
+		if ( born != null ) m.Zombies.Add( born );
+	}
+
+	/// <summary>The gas takes those it reaches: nobody goes back there, and they cost the server.</summary>
+	void SweepZombies( BrMatch m )
+	{
+		for ( var i = m.Zombies.Count - 1; i >= 0; i-- )
+		{
+			var mob = m.Zombies[i];
+			var alive = mob != null && mob.IsValid && !mob.IsDead;
+			if ( alive && Flat( mob.WorldPosition, m.Center ) <= m.Zone.Radius + 15f ) continue;
+			if ( alive ) mob.GameObject.Destroy();
+			m.Zombies.RemoveAt( i );
+		}
+	}
+
+	/// <summary>On the island this plugin has no say. In a match: wolves and bears only, and its own zombies, which do not ask.</summary>
+	public override bool? CanSpawnAnimal( string kind, string species, Vector3 position )
+	{
+		foreach ( var m in _matches )
+			if ( m.Room != null && m.Room.Id == Rooms.Scoped ) return species.Contains( "Wolf" ) || species.Contains( "Bear" ) ? null : false;
+		return null;
+	}
+
+	/// <summary>The game's sack of a zombie killed in a match: weapons and medicine instead of blueprints.</summary>
+	public override void OnLootBagSpawned( LootSack bag )
+	{
+		var contents = bag.GetComponent<ItemContainer>();
+		if ( contents == null || contents.DisplayName == null || !contents.DisplayName.EndsWith( "Zombie Sack" ) ) return;
+		var room = RoomOf( bag.GameObject );
+		var kind = DrawLoot();
+		if ( room == null || kind == null ) return;
+		foreach ( var m in _matches )
+		{
+			if ( m.Room != room ) continue;
+			contents.Clear();
+			FillCrate( contents, kind );
+		}
+	}
+
+	/// <summary>One of the crates of the settings, by weight; null: there are none.</summary>
+	BrCrate DrawLoot()
 	{
 		var total = 0;
 		foreach ( var kind in _config.Loot ) total += Math.Max( 0, kind.Weight );
-		if ( total == 0 ) return;
-		var count = Math.Clamp( _config.Crates + _config.CratesPerPlayer * m.Started, 0, 200 );
-		for ( var i = 0; i < count; i++ )
+		if ( total == 0 ) return null;
+		var draw = Game.Random.Int( 1, total );
+		foreach ( var kind in _config.Loot )
 		{
-			var spot = m.Room.FreeSpot( m.Center, m.Radius * 0.95f );
-			if ( spot == null ) continue;
-			var draw = Game.Random.Int( 1, total );
-			foreach ( var kind in _config.Loot )
+			draw -= Math.Max( 0, kind.Weight );
+			if ( draw <= 0 ) return kind;
+		}
+		return null;
+	}
+
+	/// <summary>Inside a house or a base while there is room, then one in two by what was built, the others anywhere.</summary>
+	void SpawnCrate( BrMatch m )
+	{
+		Vector3? spot = null;
+		if ( m.Inside.Count > 0 )
+		{
+			spot = m.Inside[0];
+			m.Inside.RemoveAt( 0 );
+		}
+		else if ( m.Spots.Count > 0 && Game.Random.Int( 0, 1 ) == 0 )
+		{
+			var by = m.Spots[Game.Random.Int( 0, m.Spots.Count - 1 )];
+			spot = m.Room.FreeSpot( by.At, by.Meters + 3f );
+		}
+		if ( spot == null ) spot = m.Room.FreeSpot( m.Center, m.Radius * 0.95f );
+		var kind = DrawLoot();
+		if ( spot == null || kind == null ) return;
+		var crate = m.Room.SpawnLootBag( spot.Value + Vector3.Up * 10f, kind.Title, "", 3600f, 8, $"models/legacy/{kind.Model}/{kind.Model}.vmdl" );
+		if ( crate == null ) return;
+		m.Crates.Add( crate );
+		m.Colors[crate.Id.ToString()] = ColorOf( kind );
+		FillCrate( crate, kind );
+	}
+
+	void FillCrate( ItemContainer crate, BrCrate kind )
+	{
+		foreach ( var item in kind.Items ) Give( crate, item.Item, item.Amount );
+		Attach( crate );
+	}
+
+	/// <summary>Some of the guns in it get attachments, rarely several.</summary>
+	void Attach( ItemContainer crate )
+	{
+		for ( var i = 0; i < crate.Slots.Count; i++ )
+		{
+			var stack = crate.Get( i );
+			if ( stack.IsEmpty || stack.Definition.MaxModSlots == 0 || Game.Random.Float( 0f, 1f ) >= _config.AttachmentChance ) continue;
+			var draw = Game.Random.Float( 0f, 1f );
+			var left = new List<string>( _attachments );
+			var count = Math.Min( draw < 0.05f ? 3 : draw < 0.25f ? 2 : 1, stack.Definition.MaxModSlots );
+			var gun = WorldSave.SlotData.Of( i, stack );
+			for ( var n = 0; n < count; n++ )
 			{
-				draw -= Math.Max( 0, kind.Weight );
-				if ( draw > 0 ) continue;
-				var crate = m.Room.SpawnLootBag( spot.Value + Vector3.Up * 10f, kind.Title, "", 3600f, 8, $"models/legacy/{kind.Model}/{kind.Model}.vmdl" );
-				if ( crate == null ) break;
-				m.Crates.Add( crate );
-				m.Colors[crate.Id.ToString()] = ColorOf( kind );
-				foreach ( var item in kind.Items ) Give( crate, item.Item, item.Amount );
-				break;
+				var name = left[Game.Random.Int( 0, left.Count - 1 )];
+				left.Remove( name );
+				var mod = ItemDatabase.Find( name );
+				if ( mod != null ) gun.Mods = gun.Mods | mod.ModFlag;
 			}
+			gun.ModSlotRoll = Math.Max( gun.ModSlotRoll, count + 1 );   // its slots, plus 1
+			crate.SetSlot( i, gun.ToStack() );
 		}
 	}
 
@@ -750,6 +1145,7 @@ public class BattleRoyale : RustPlugin
 		if ( m.Step > _config.Steps && !gas ) { bot.GoTo = null; bot.Rush = false; return; }
 		// still on its way to a place the next circle keeps
 		if ( bot.GoTo != null && RealTime.Now < b.Until && Flat( bot.GoTo.Value, bot.WorldPosition ) > 2f && Flat( bot.GoTo.Value, m.Center ) <= Math.Max( next, gas ? 0f : m.Zone.Radius * 0.8f ) ) return;
+		if ( b.Crate != null && RealTime.Now >= b.Until ) m.Unreached.Add( b.Crate );
 		var wants = bot.Weapon == null || Game.Random.Int( 0, 2 ) == 0;
 		b.Crate = gas || !wants ? null : CrateFor( m, bot );
 		var spot = b.Crate != null ? b.Crate.WorldPosition : m.Room.FreeSpot( m.Center, next * 0.8f );
@@ -763,7 +1159,7 @@ public class BattleRoyale : RustPlugin
 		ItemContainer best = null;
 		foreach ( var crate in m.Crates )
 		{
-			if ( !crate.IsValid() || crate.IsEmpty || Flat( crate.WorldPosition, m.Center ) > m.Zone.Radius * 0.9f ) continue;
+			if ( !crate.IsValid() || crate.IsEmpty || m.Unreached.Contains( crate ) || Flat( crate.WorldPosition, m.Center ) > m.Zone.Radius * 0.9f ) continue;
 			if ( best != null && Flat( crate.WorldPosition, bot.WorldPosition ) >= Flat( best.WorldPosition, bot.WorldPosition ) ) continue;
 			var gun = bot.Weapon != null;
 			for ( var i = 0; i < crate.Slots.Count; i++ ) if ( !crate.Get( i ).IsEmpty && crate.Get( i ).Definition.IsFirearm ) gun = true;
@@ -810,6 +1206,8 @@ public class BattleRoyale : RustPlugin
 		{
 			var bot = info.Attacker.Components.GetInAncestorsOrSelf<HostileBot>();
 			if ( bot != null ) by = bot.DisplayName;
+			var mob = info.Attacker.Components.GetInAncestorsOrSelf<Animal>();
+			if ( mob != null ) by = mob.SpeciesName;
 		}
 		var icon = ItemImage( info.Weapon, true );
 		m.Room.NotifyAll( new PluginNotice { Style = "kill", Title = by != "" ? by : gas ? "The gas" : "Died", Icon = icon == "" ? "close" : icon, Text = victim, Color = Accent, Seconds = 5f } );
@@ -868,6 +1266,7 @@ public class BattleRoyale : RustPlugin
 		}
 		if ( m.State != "play" ) return;
 		FindSupplies( m );
+		SweepZombies( m );
 		foreach ( var p in Audience( m ) )
 		{
 			ShowCard( m, p );
@@ -884,6 +1283,7 @@ public class BattleRoyale : RustPlugin
 		{
 			if ( m.Supplies.Contains( crate ) || RoomOf( crate.GameObject ) != m.Room ) continue;
 			m.Supplies.Add( crate );
+			Attach( crate.GameObject.GetComponent<ItemContainer>() );
 			foreach ( var drop in m.Drops.ToList() ) if ( Flat( drop, crate.WorldPosition ) < 200f ) m.Drops.Remove( drop );
 		}
 		foreach ( var crate in m.Supplies.ToList() ) if ( !crate.IsValid() ) m.Supplies.Remove( crate );
@@ -1048,7 +1448,7 @@ public class BattleRoyale : RustPlugin
 		Close( m );
 	}
 
-	/// <summary>The crates, the animals and the wall go with the room; who was watching goes back where they were.</summary>
+	/// <summary>The crates, the animals, what was built and the wall go with the room; who was watching goes back where they were.</summary>
 	void Close( BrMatch m )
 	{
 		_matches.Remove( m );

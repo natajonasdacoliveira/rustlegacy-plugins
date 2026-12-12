@@ -1,11 +1,14 @@
 // RaidTraining: learn to raid, against the clock. /raidtraining opens the Games window: create a raid, or join one that waits. A ready-made
 // metal base stands in front of you (small, medium or large); you and your team get C4 and grenades, and the clock runs until one of you
 // takes the loot in its last room. Best times are kept for each base, with the explosives they took, and the fewest explosives too.
+// Armed bots defend it: some wait behind it and come one by one as walls and doors fall, the others are in the rooms you blast your way into.
+// Each room is harder than the one before, the loot room the hardest, and so is a bigger base. You get a gun, armor and medkits. A kill takes
+// seconds off the clock, a death adds some. "Defenders" off, when the raid is created or in the settings: the base alone, with its own best times.
 // Server plugin key 4 (N), or a button, puts a new base up and starts again.
 // Each raid has its own room (PluginRoom): nobody else sees, hears or touches it. A base always comes back at the same place, so that the
 // times compare.
 // Your own inventory, health and position are put aside while you play and given back at the end, when you leave, when you disconnect and
-// after a crash. A death costs time only: back to the start, with the explosives you had left.
+// after a crash. A death costs time only: back to the start, with the explosives you had left and a whole kit.
 // Install: copy this file into the server's data folder, plugins/RaidTraining.cs. Settings: plugins/config/RaidTraining.json.
 // Script engine rules: test objects with != null, no static fields that change, callbacks with one parameter at most.
 using RustLegacy;
@@ -30,6 +33,33 @@ public class RaidTrainingConfig
 	public float MaxMinutes { get; set; } = 15f;
 	/// <summary>What each player gets. The best times of before no longer compare once it changes.</summary>
 	public List<RaidItem> Explosives { get; set; } = new List<RaidItem> { new RaidItem { Item = "Explosive Charge", Amount = 20 }, new RaidItem { Item = "F1 Grenade", Amount = 20 } };
+	/// <summary>Armed bots defend the bases, unless who creates the raid turns them off; false: never, and nobody is asked. Each way has its own best times.</summary>
+	public bool Defenders { get; set; } = true;
+	/// <summary>Defenders alive at once in one raid, 1 to 16; those of the loot room (3 at most) come on top of it.</summary>
+	public int MaxDefenders { get; set; } = 10;
+	/// <summary>Against defenders, each player also gets this, and what is missing of it after a death. One pack of ammo is enough: it never runs out.</summary>
+	public List<RaidItem> Kit { get; set; } = new List<RaidItem>
+	{
+		new RaidItem { Item = "MP5A4" }, new RaidItem { Item = "Small Medkit", Amount = 3 }, new RaidItem { Item = "Leather Helmet" }, new RaidItem { Item = "Leather Vest" },
+		new RaidItem { Item = "Leather Pants" }, new RaidItem { Item = "Leather Boots" }, new RaidItem { Item = "9mm Ammo", Amount = 60 },
+	};
+	/// <summary>Against defenders: seconds a death adds to the time.</summary>
+	public float DeathSeconds { get; set; } = 15f;
+	/// <summary>Seconds a defender killed takes off it.</summary>
+	public float KillSeconds { get; set; } = 5f;
+}
+
+/// <summary>A defender: the further in, the further down the list.</summary>
+public class RaidDefender
+{
+	/// <summary>Its name: the script engine would take "Name" for the plugin's own.</summary>
+	public string Called { get; set; } = "";
+	public string Gun { get; set; } = "";
+	public string Ammo { get; set; } = "";
+	/// <summary>"Cloth", "Leather" or "Kevlar": the four pieces.</summary>
+	public string Armor { get; set; } = "";
+	public float Health { get; set; }
+	public float Accuracy { get; set; }
 }
 
 /// <summary>A base to raid. Cells are 5 m squares, doors are on the half-cell grid (BasePrefabs.All).</summary>
@@ -44,6 +74,10 @@ public class RaidBase
 	/// <summary>Its entrance, on the side of -x.</summary>
 	public int DoorX { get; set; }
 	public int DoorY { get; set; }
+	/// <summary>Its cells: from 0 to LastX, and from FirstY to LastY.</summary>
+	public int LastX { get; set; }
+	public int FirstY { get; set; }
+	public int LastY { get; set; }
 }
 
 /// <summary>Where a base comes up, always the same.</summary>
@@ -71,7 +105,7 @@ public class RaidTrainingData
 {
 	/// <summary>Base name → its place.</summary>
 	public Dictionary<string, RaidSite> Sites { get; set; } = new Dictionary<string, RaidSite>();
-	/// <summary>Base name → the best of each team.</summary>
+	/// <summary>Base name, with " defended" after it for the raids against defenders → the best of each team.</summary>
 	public Dictionary<string, List<RaidBest>> Best { get; set; } = new Dictionary<string, List<RaidBest>>();
 }
 
@@ -82,6 +116,8 @@ public class RaidRaider
 	public Dictionary<string, int> Given { get; set; } = new Dictionary<string, int>();
 	/// <summary>What they had when they died, until they are back.</summary>
 	public List<WorldSave.SlotData> Kept { get; set; }
+	/// <summary>RealTime until which no defender hurts them: they just came back.</summary>
+	public float SafeUntil { get; set; }
 }
 
 public class RaidMatch
@@ -92,6 +128,19 @@ public class RaidMatch
 	public RaidBase Base { get; set; }
 	/// <summary>On invitation: no ranking.</summary>
 	public bool Private { get; set; }
+	public bool Defended { get; set; }
+	/// <summary>How many started this raid.</summary>
+	public int Raiders { get; set; } = 1;
+	public PluginZone Field { get; set; }
+	/// <summary>The defenders, the dead taken out.</summary>
+	public List<HostileBot> Guards { get; set; } = new List<HostileBot>();
+	/// <summary>Those of them who started outside.</summary>
+	public List<HostileBot> Outside { get; set; } = new List<HostileBot>();
+	/// <summary>"x,y" of the cells whose defenders have come.</summary>
+	public List<string> Met { get; set; } = new List<string>();
+	/// <summary>RealTime the last one outside was sent to fight.</summary>
+	public float SentAt { get; set; }
+	public int Downed { get; set; }
 	public Dictionary<string, RaidRaider> In { get; set; } = new Dictionary<string, RaidRaider>();
 	/// <summary>SteamID of who starts the raid, and may start it again before its end.</summary>
 	public string Leader { get; set; } = "";
@@ -99,7 +148,7 @@ public class RaidMatch
 	public string State { get; set; } = "ready";
 	/// <summary>End of the state (RealTime).</summary>
 	public float Until { get; set; }
-	/// <summary>RealTime of the start; a double: a time needs hundredths, also after a week of uptime.</summary>
+	/// <summary>RealTime of the start, moved by kills and deaths; a double: a time needs hundredths, also after a week of uptime.</summary>
 	public double GoAt { get; set; }
 	public Vector3 Start { get; set; }
 	public GameObject Built { get; set; }
@@ -123,6 +172,11 @@ public class RaidTraining : RustPlugin
 	const string C4 = "Explosive Charge";
 	/// <summary>Seconds a finished raid waits for another try.</summary>
 	const float IdleSeconds = 120f;
+	/// <summary>Seconds without a scratch after coming back.</summary>
+	const float SafeSeconds = 4f;
+	/// <summary>Defenders alive at once in all the raids together, those of the loot rooms on top of it.</summary>
+	const int MostDefenders = 40;
+	const string Medkit = "Small Medkit";
 
 	public override string Description => "Raid a ready-made base against the clock, with the explosives given: best times for three bases. /raidtraining";
 
@@ -138,9 +192,21 @@ public class RaidTraining : RustPlugin
 	readonly List<string> _shown = new List<string>();
 	readonly List<RaidBase> _bases = new List<RaidBase>
 	{
-		new RaidBase { Label = "Small", Prefab = "SOLO 2x1", VaultX = 1, VaultY = 0, DoorX = -1, DoorY = 0 },
-		new RaidBase { Label = "Medium", Prefab = "DUO 2x2", VaultX = 1, VaultY = 1, DoorX = -1, DoorY = 0 },
-		new RaidBase { Label = "Large", Prefab = "CLAN 3x3", VaultX = 1, VaultY = 0, DoorX = -1, DoorY = -2 },
+		new RaidBase { Label = "Small", Prefab = "SOLO 2x1", VaultX = 1, VaultY = 0, DoorX = -1, DoorY = 0, LastX = 1 },
+		new RaidBase { Label = "Medium", Prefab = "DUO 2x2", VaultX = 1, VaultY = 1, DoorX = -1, DoorY = 0, LastX = 1, LastY = 1 },
+		new RaidBase { Label = "Large", Prefab = "CLAN 3x3", VaultX = 1, VaultY = 0, DoorX = -1, DoorY = -2, LastX = 2, FirstY = -1, LastY = 1 },
+	};
+	/// <summary>Outside and first room: the base's own number (from 0), then one further each room; the loot room: 2, 4 and 6. No shotgun: across a 5 m room it
+	/// kills in one shot.</summary>
+	readonly List<RaidDefender> _defenders = new List<RaidDefender>
+	{
+		new RaidDefender { Called = "Rookie", Gun = "9mm Pistol", Ammo = "9mm Ammo", Armor = "Cloth", Health = 60f, Accuracy = 0.1f },
+		new RaidDefender { Called = "Watchman", Gun = "Revolver", Ammo = "9mm Ammo", Armor = "Cloth", Health = 80f, Accuracy = 0.2f },
+		new RaidDefender { Called = "Gunman", Gun = "P250", Ammo = "9mm Ammo", Armor = "Leather", Health = 100f, Accuracy = 0.3f },
+		new RaidDefender { Called = "Enforcer", Gun = "MP5A4", Ammo = "9mm Ammo", Armor = "Leather", Health = 100f, Accuracy = 0.35f },
+		new RaidDefender { Called = "Veteran", Gun = "MP5A4", Ammo = "9mm Ammo", Armor = "Kevlar", Health = 120f, Accuracy = 0.45f },
+		new RaidDefender { Called = "Soldier", Gun = "M4", Ammo = "556 Ammo", Armor = "Leather", Health = 120f, Accuracy = 0.5f },
+		new RaidDefender { Called = "Warden", Gun = "M4", Ammo = "556 Ammo", Armor = "Kevlar", Health = 150f, Accuracy = 0.6f },
 	};
 
 	public override string TileNote( RustPlayer player )
@@ -155,15 +221,22 @@ public class RaidTraining : RustPlugin
 		_config = LoadConfig<RaidTrainingConfig>();
 		_config.MaxPlayers = Math.Clamp( _config.MaxPlayers, 1, 20 );
 		_config.MaxMinutes = Math.Clamp( _config.MaxMinutes, 1f, 120f );
+		_config.MaxDefenders = Math.Clamp( _config.MaxDefenders, 1, 16 );
+		_config.DeathSeconds = Math.Clamp( _config.DeathSeconds, 0f, 120f );
+		_config.KillSeconds = Math.Clamp( _config.KillSeconds, 0f, 60f );
 		_data = LoadData<RaidTrainingData>();
 		AddCommand( "raidtraining", OnCommand, "Raid a base against the clock", false, "join | leave | retry | top" );
 		AddTile( new PluginTile { Label = "Raid training", Command = "/raidtraining", Icon = "construction", Category = "Play", Description = "A base, explosives and a clock" } );
 		var which = new PluginMenuField { Id = "base", Label = "Base", Type = "choice", Value = _bases[0].Label, Hint = "4 C4 reach the loot of the first two, 6 the large one's" };
 		foreach ( var b in _bases ) which.Options.Add( b.Label );
+		var fields = new List<PluginMenuField> { which };
+		if ( _config.Defenders ) fields.Add( new PluginMenuField { Id = "defenders", Label = "Defenders", Type = "toggle", Value = "1", Hint = "Armed bots in the base and around it, harder the further you get" } );
 		ListGame( new PluginGameInfo
 		{
-			Title = "Raid training", Command = "raidtraining", Icon = "construction", Color = Accent, Description = "Blast your way to the loot of a base, alone or as a team: the clock stops when one of you takes it. You lose nothing, and come back where you were.",
-			PlayersCreate = _config.PlayersCreate, MaxMatches = _config.MaxMatches, Fields = new List<PluginMenuField> { which },
+			Title = "Raid training", Command = "raidtraining", Icon = "construction", Color = Accent,
+			Description = _config.Defenders ? "Blast your way to the loot of a base, alone or as a team: the clock stops when one of you takes it. Armed defenders wait in the rooms and outside. You lose nothing, and come back where you were."
+				: "Blast your way to the loot of a base, alone or as a team: the clock stops when one of you takes it. You lose nothing, and come back where you were.",
+			PlayersCreate = _config.PlayersCreate, MaxMatches = _config.MaxMatches, Fields = fields,
 			Pages = new List<PluginTile>
 			{
 				new PluginTile { Label = "Best times", Icon = "timer", Command = "/raidtraining top", Description = "And the fewest explosives, for each base" },
@@ -204,7 +277,7 @@ public class RaidTraining : RustPlugin
 	{
 		var list = new List<PluginMatch>();
 		foreach ( var m in _matches )
-			list.Add( new PluginMatch { Id = m.Id, Mode = $"{m.Base.Label} base", Place = MapCell( m.Start ), State = m.State == "raid" ? "raiding" : m.State == "ready" ? "about to start" : "between two raids", Players = m.In.Count, MaxPlayers = _config.MaxPlayers,
+			list.Add( new PluginMatch { Id = m.Id, Mode = m.Defended ? $"{m.Base.Label} base" : $"{m.Base.Label} base, no defenders", Place = MapCell( m.Start ), State = m.State == "raid" ? "raiding" : m.State == "ready" ? "about to start" : "between two raids", Players = m.In.Count, MaxPlayers = _config.MaxPlayers,
 				Closed = m.State == "raid", Private = m.Private, Inside = MatchOf( player ) == m, Room = m.Room } );
 		return list;
 	}
@@ -217,6 +290,7 @@ public class RaidTraining : RustPlugin
 		_lastId++;
 		var m = new RaidMatch { Id = _lastId.ToString(), Private = isPrivate, Base = _bases[0], Leader = player.SteamId };
 		foreach ( var b in _bases ) if ( b.Label == options["base"] ) m.Base = b;
+		m.Defended = _config.Defenders && options["defenders"] == "1";
 		if ( !Build( m ) ) { Reply( player, "No flat ground was found for the base. Try again." ); return; }
 		_matches.Add( m );
 		Join( player, m );
@@ -258,7 +332,7 @@ public class RaidTraining : RustPlugin
 		if ( what == "join" ) PlayGame( p );
 		else if ( what == "leave" ) OnMatchLeave( p );
 		else if ( what == "retry" ) Retry( p, cmd.Arg( 1 ) );
-		else if ( what == "top" ) Top( p, cmd.Arg( 1 ) );
+		else if ( what == "top" ) Top( p, cmd.Arg( 1 ), cmd.Arg( 2 ) );
 		else if ( what == "stop" && IsAdmin( p ) )
 		{
 			var stopped = 0;
@@ -310,15 +384,27 @@ public class RaidTraining : RustPlugin
 		return false;
 	}
 
-	void Top( RustPlayer p, string number )
+	/// <summary>The times of a base: with and without defenders are two races. Those of before they came are the ones without.</summary>
+	List<RaidBest> BestOf( RaidBase b, bool defended )
 	{
+		var key = defended ? $"{b.Prefab} defended" : b.Prefab;
+		if ( !_data.Best.ContainsKey( key ) ) _data.Best[key] = new List<RaidBest>();
+		return _data.Best[key];
+	}
+
+	/// <param name="kind">"open": without defenders, "defended"; else as the raid they are in.</param>
+	void Top( RustPlayer p, string number, string kind )
+	{
+		var m = MatchOf( p );
 		var shown = BaseOf( number );
-		if ( shown == null ) shown = MatchOf( p ) != null ? MatchOf( p ).Base : _bases[0];
-		var all = _data.Best.ContainsKey( shown.Prefab ) ? _data.Best[shown.Prefab] : new List<RaidBest>();
-		var menu = new PluginMenu { Title = "Raid training", Icon = "timer", Color = Accent, Text = all.Count == 0 ? "Nobody has reached the loot of this base yet." : "The best of each team. Private raids do not count." };
-		for ( var i = 0; i < _bases.Count; i++ ) menu.Tabs.Add( new PluginMenuButton { Label = _bases[i].Label, Icon = "home", Command = $"/raidtraining top {i + 1}", Selected = _bases[i] == shown } );
+		if ( shown == null ) shown = m != null ? m.Base : _bases[0];
+		var defended = kind == "defended" || (kind != "open" && (m != null ? m.Defended : _config.Defenders));
+		var all = BestOf( shown, defended );
+		var menu = new PluginMenu { Title = defended ? "Raid training, with defenders" : "Raid training, without defenders", Icon = "timer", Color = Accent, Text = all.Count == 0 ? "Nobody has reached the loot of this base yet." : "The best of each team. Private raids do not count." };
+		for ( var i = 0; i < _bases.Count; i++ ) menu.Tabs.Add( new PluginMenuButton { Label = _bases[i].Label, Icon = "home", Command = $"/raidtraining top {i + 1} {(defended ? "defended" : "open")}", Selected = _bases[i] == shown } );
 		AddRanks( menu, p, all, false );
 		AddRanks( menu, p, all, true );
+		menu.Buttons.Add( new PluginMenuButton { Label = defended ? "Without defenders" : "With defenders", Icon = "shield", Bottom = true, Command = $"/raidtraining top {_bases.IndexOf( shown ) + 1} {(defended ? "open" : "defended")}" } );
 		menu.Buttons.Add( new PluginMenuButton { Label = "Back", Icon = "arrow_back", Bottom = true, Command = "/raidtraining" } );
 		ShowMenu( p, menu );
 	}
@@ -414,6 +500,9 @@ public class RaidTraining : RustPlugin
 		field.Solid = "both";
 		field.NoRadiation = true;
 		room.WatchFly = field;
+		room.NoWear = true;
+		room.EndlessAmmo = true;   // a raider out of ammo could only die
+		m.Field = field;
 		m.Side = room.AddTeam( "Raiders", Accent );
 		m.Built = built;
 		m.Start = site.Start;
@@ -440,10 +529,132 @@ public class RaidTraining : RustPlugin
 	Vector3 Vault( RaidBase b ) => BuildGrid.ToLocal( 2 * b.VaultX, 1, 2 * b.VaultY );
 
 	/// <summary>Judged by the host: the E key alone reaches through a wall.</summary>
-	bool InVault( RaidMatch m, RustPlayer p )
+	bool InVault( RaidMatch m, Vector3 feet )
 	{
-		var away = m.Built.WorldTransform.PointToLocal( p.WorldPosition ) - Vault( m.Base );
+		var away = m.Built.WorldTransform.PointToLocal( feet ) - Vault( m.Base );
 		return Math.Abs( away.x ) < BuildGrid.Half && Math.Abs( away.y ) < BuildGrid.Half && away.z > -40f && away.z < BuildGrid.Level * 0.8f;
+	}
+
+	// ------------------------------------------------------------------ the defenders
+
+	bool Alive( HostileBot bot ) => bot != null && bot.IsValid();
+
+	int AliveIn( RaidMatch m )
+	{
+		var alive = 0;
+		foreach ( var bot in m.Guards ) if ( Alive( bot ) ) alive++;
+		return alive;
+	}
+
+	/// <summary>Those outside, behind the base: out of sight from the start. Half of the limit at most, the rooms need the rest.</summary>
+	void Surround( RaidMatch m )
+	{
+		var b = m.Base;
+		var middle = m.Built.WorldTransform.PointToWorld( BuildGrid.ToLocal( b.LastX, 0, b.FirstY + b.LastY ) );
+		var behind = Rotation.LookAt( (middle - m.Start).WithZ( 0f ) ).Yaw();
+		var away = (Math.Max( b.LastX, b.LastY - b.FirstY ) + 1) * BuildGrid.Half * 1.2f + 4f * 39.37f;
+		var first = _bases.IndexOf( b );
+		var many = Math.Min( first + 1 + m.Raiders / 2, (_config.MaxDefenders + 1) / 2 );
+		for ( var i = 0; i < many; i++ )
+		{
+			var turn = (i + 1) / 2 * (i % 2 == 0 ? 25f : -25f);
+			var spot = m.Room.FreeSpot( middle + Rotation.FromYaw( behind + turn ).Forward * away, 3f );
+			if ( spot == null ) continue;
+			var bot = Guard( m, spot.Value, behind + turn, first, false );
+			if ( bot != null ) m.Outside.Add( bot );
+		}
+	}
+
+	/// <summary>Something happens to a wall or a door there: the rooms on both sides of it, still closed, get their defenders. Never before: nobody stands in
+	/// a room no one goes for. Nobody sees them appear either: what closes the room still stands.</summary>
+	void Defend( RaidMatch m, Vector3 at )
+	{
+		if ( !m.Defended || m.State != "raid" ) return;
+		var local = m.Built.WorldTransform.PointToLocal( at );
+		var b = m.Base;
+		for ( var x = 0; x <= b.LastX; x++ )
+			for ( var y = b.FirstY; y <= b.LastY; y++ )
+			{
+				var off = local - BuildGrid.ToLocal( 2 * x, 1, 2 * y );
+				// in the cell or on one of its sides, a charge on the outer face too; not at a corner, which a pillar shares between four
+				var along = BuildGrid.Half * 0.85f;
+				var across = BuildGrid.Half + 14f;
+				if ( !(Math.Abs( off.x ) <= across && Math.Abs( off.y ) <= along) && !(Math.Abs( off.y ) <= across && Math.Abs( off.x ) <= along) ) continue;
+				if ( m.Met.Contains( $"{x},{y}" ) ) continue;
+				var first = _bases.IndexOf( b );
+				var vault = x == b.VaultX && y == b.VaultY;
+				var last = 2 + 2 * first;
+				var tier = vault ? last : Math.Min( first + m.Met.Count, last - 1 );
+				m.Met.Add( $"{x},{y}" );
+				var many = 1 + (vault && first > 0 ? 1 : 0) + (m.Raiders >= 3 ? 1 : 0);
+				foreach ( var post in Posts( m, x, y, at, many ) ) Guard( m, post, Rotation.LookAt( (at - post).WithZ( 0f ) ).Yaw(), tier, vault );
+			}
+	}
+
+	/// <summary>Where they stand in a room: clear of its furniture and of each other, as far from the blast as it gets. Fewer when the room is full.</summary>
+	List<Vector3> Posts( RaidMatch m, int x, int y, Vector3 blast, int many )
+	{
+		var free = new List<Vector3>();
+		for ( var i = -2; i <= 2; i++ )
+			for ( var j = -2; j <= 2; j++ )
+			{
+				var at = m.Built.WorldTransform.PointToWorld( BuildGrid.ToLocal( 2 * x, 1, 2 * y ) + new Vector3( i * 32f, j * 32f, 0f ) );
+				// from over the furniture down to 10 units above the floor: a sleeping bag can be stood on
+				var hit = RoomTrace.RunIn( Scene.Trace.Sphere( 18f, at + Vector3.Up * 120f, at + Vector3.Up * 28f ).WithoutTags( "player", "trigger", "animal", "ragdoll" ), m.Room.Id );
+				if ( !hit.Hit && !hit.StartedSolid ) free.Add( at );
+			}
+		var posts = new List<Vector3>();
+		while ( posts.Count < many && free.Count > 0 )
+		{
+			var best = free[0];
+			foreach ( var at in free ) if ( at.Distance( blast ) > best.Distance( blast ) ) best = at;
+			posts.Add( best );
+			for ( var i = free.Count - 1; i >= 0; i-- ) if ( free[i].Distance( best ) < 40f ) free.RemoveAt( i );
+		}
+		return posts;
+	}
+
+	/// <summary>One defender at its post: it fights who it sees, follows them a few seconds, then goes back. Null: too many already.</summary>
+	HostileBot Guard( RaidMatch m, Vector3 post, float yaw, int tier, bool vault )
+	{
+		var all = 0;
+		foreach ( var other in _matches ) all += AliveIn( other );
+		if ( !vault && (AliveIn( m ) >= _config.MaxDefenders || all >= MostDefenders) ) return null;   // the loot room is never left alone
+		var who = _defenders[tier];
+		var kit = new Dictionary<string, int>();
+		kit[who.Gun] = 1;
+		kit[who.Ammo] = 250;
+		foreach ( var piece in new List<string> { "Helmet", "Vest", "Pants", "Boots" } ) kit[$"{who.Armor} {piece}"] = 1;
+		// a fighter, not a guard: a guard runs when badly hurt, and spares who just came back. One team, or they would shoot each other
+		DefineBot( new PluginBot { Name = who.Called, Behavior = "fighter", Kit = kit, Range = 100f, Accuracy = who.Accuracy, Team = "defenders", Health = who.Health * Math.Min( 1.5f, 1f + 0.1f * (m.Raiders - 1) ) } );
+		var bot = m.Room.SpawnBot( who.Called, post, yaw );
+		if ( bot == null ) return null;
+		bot.Field = m.Field;
+		bot.GoTo = bot.Home;
+		m.Guards.Add( bot );
+		return bot;
+	}
+
+	/// <summary>A wall or a door fell: the next one outside comes for the raiders, the others wait for the next blast.</summary>
+	void SendOne( RaidMatch m )
+	{
+		if ( m.State != "raid" || RealTime.Now - m.SentAt < 6f ) return;
+		foreach ( var bot in m.Outside )
+		{
+			if ( !Alive( bot ) || bot.GoTo == null ) continue;
+			bot.GoTo = null;
+			m.SentAt = RealTime.Now;
+			return;
+		}
+	}
+
+	/// <summary>No defender, and nobody met.</summary>
+	void Dismiss( RaidMatch m )
+	{
+		foreach ( var bot in m.Guards ) RemoveBot( bot );
+		m.Guards.Clear();
+		m.Outside.Clear();
+		m.Met.Clear();
 	}
 
 	// ------------------------------------------------------------------ the raid
@@ -464,6 +675,31 @@ public class RaidTraining : RustPlugin
 		f.P.Teleport( Spot( m ) );
 		LookAt( f.P, m.Loot.WorldPosition + Vector3.Up * 40f );
 		SetMarker( f.P, "loot", m.Loot.WorldPosition + Vector3.Up * 50f, "Loot", "inventory_2", Gold );
+	}
+
+	/// <summary>What is missing of the gun, the armor and the medkits: all of it at the start, what was used up after a death.</summary>
+	void Arm( RaidRaider f, bool ammo )
+	{
+		foreach ( var item in _config.Kit )
+		{
+			var def = ItemDatabase.Find( item.Item );
+			var missing = item.Amount - CountItem( f.P, item.Item );
+			if ( def == null || missing <= 0 || f.Given.ContainsKey( item.Item ) || (def.Kind == ItemKind.Ammo) != ammo ) continue;
+			if ( def.IsFirearm && def.ClipSize > 0 ) f.P.Inventory.Give( def, 1, def.ClipSize );   // loaded
+			else Give( f.P, item.Item, missing );
+		}
+	}
+
+	/// <summary>The explosives; against defenders the gun in hand first, then 5 of each in the belt, before the rest of them.</summary>
+	void Equip( RaidMatch m, RaidRaider f )
+	{
+		if ( m.Defended ) Arm( f, false );
+		var first = m.Defended ? 5 : int.MaxValue;
+		foreach ( var item in _config.Explosives ) Give( f.P, item.Item, Math.Min( first, item.Amount ) );
+		foreach ( var item in _config.Explosives ) if ( item.Amount > first ) Give( f.P, item.Item, item.Amount - first );
+		foreach ( var item in _config.Explosives ) f.Given[item.Item] = CountItem( f.P, item.Item );
+		if ( m.Defended ) Arm( f, true );
+		HoldSlot( f.P, 1 );
 	}
 
 	void Ready( RaidMatch m )
@@ -501,6 +737,11 @@ public class RaidTraining : RustPlugin
 	{
 		m.State = "raid";
 		m.Used.Clear();
+		m.Raiders = m.In.Count;
+		m.Downed = 0;
+		m.SentAt = 0f;
+		Dismiss( m );
+		if ( m.Defended ) Surround( m );
 		m.Until = RealTime.Now + _config.MaxMinutes * 60f;
 		var ids = new List<string>( m.In.Keys );
 		ids.Sort();
@@ -510,18 +751,14 @@ public class RaidTraining : RustPlugin
 		{
 			names.Add( Short( f.P.DisplayName ) );
 			Place( m, f );   // whoever walked up to the door starts with the others
-			foreach ( var item in _config.Explosives )
-			{
-				Give( f.P, item.Item, item.Amount );
-				f.Given[item.Item] = CountItem( f.P, item.Item );
-			}
-			HoldSlot( f.P, 1 );
+			Equip( m, f );
+			f.SafeUntil = RealTime.Now + SafeSeconds;
 			if ( m.Leader == f.P.SteamId ) SetButton( f.P, "again", "Start again", "/raidtraining retry", 4 );
 			else RemoveButton( f.P, "again" );
 		}
 		m.Names = string.Join( ", ", names );
 		m.GoAt = RealTime.NowDouble;
-		m.Room.NotifyAll( new PluginNotice { Id = "raid", Style = "banner", Place = "top", Title = "GO", Text = "Blast your way to the loot", Icon = "construction", Color = "#5be16b", Seconds = 3f, Sound = "plugin_whistle" } );
+		m.Room.NotifyAll( new PluginNotice { Id = "raid", Style = "banner", Place = "top", Title = "GO", Text = m.Defended ? "Blast your way to the loot. Armed defenders wait for you" : "Blast your way to the loot", Icon = "construction", Color = "#5be16b", Seconds = 3f, Sound = "plugin_whistle" } );
 		ShowCards( m );
 	}
 
@@ -559,9 +796,10 @@ public class RaidTraining : RustPlugin
 	/// <summary>Sent each second: the HUD only counts down by itself.</summary>
 	void ShowCards( RaidMatch m )
 	{
-		var first = _data.Best.ContainsKey( m.Base.Prefab ) ? Ranked( _data.Best[m.Base.Prefab], false, 1 ) : new List<RaidBest>();
+		var first = Ranked( BestOf( m.Base, m.Defended ), false, 1 );
 		var seconds = (int)Clock( m );
 		var rows = new List<string> { $"Explosives used|{Total( Used( m ) )}", $"Time to beat|{(first.Count == 0 ? "-" : Span( first[0].Seconds ))}" };
+		if ( m.Defended ) rows.Insert( 1, $"Defenders killed|{m.Downed}" );
 		foreach ( var p in Audience( m ) )
 			Show( p, new PluginHudBlock { X = 100, Y = 50, Look = "card", Color = Accent, Text = $"<b>{m.Base.Label} base</b>  {seconds / 60}:{seconds % 60:00}", Rows = rows } );
 	}
@@ -572,6 +810,7 @@ public class RaidTraining : RustPlugin
 		var time = Clock( m );
 		var used = Used( m );
 		m.State = "over";
+		Dismiss( m );
 		m.Until = RealTime.Now + IdleSeconds;
 		m.Won = winner != null;
 		m.Result = Span( time );
@@ -589,8 +828,7 @@ public class RaidTraining : RustPlugin
 
 	void Rank( RaidMatch m, float time, int explosives )
 	{
-		if ( !_data.Best.ContainsKey( m.Base.Prefab ) ) _data.Best[m.Base.Prefab] = new List<RaidBest>();
-		var all = _data.Best[m.Base.Prefab];
+		var all = BestOf( m.Base, m.Defended );
 		var first = Ranked( all, false, 1 );
 		RaidBest own = null;
 		foreach ( var r in all ) if ( r.Key == m.Key ) own = r;
@@ -607,7 +845,7 @@ public class RaidTraining : RustPlugin
 			if ( fewer ) { own.Fewest = explosives; own.FewestSeconds = time; }
 		}
 		if ( faster || fewer ) SaveData( _data );
-		if ( record && first.Count > 0 ) Broadcast( $"<color={Gold}><b>{m.Names}</b></color> raided the {m.Base.Label.ToLower()} training base in {Span( time )}: the new best time." );
+		if ( record && first.Count > 0 ) Broadcast( $"<color={Gold}><b>{m.Names}</b></color> raided the {m.Base.Label.ToLower()} training base{(m.Defended ? "" : ", without defenders,")} in {Span( time )}: the new best time." );
 	}
 
 	void Result( RaidMatch m, RustPlayer p )
@@ -615,6 +853,7 @@ public class RaidTraining : RustPlugin
 		var menu = new PluginMenu { Title = m.Won ? "Loot taken" : "Time is up", Icon = m.Won ? "emoji_events" : "timer", Color = m.Won ? Gold : Accent, Text = m.ResultNote };
 		menu.Stats.Add( new PluginMenuStat { Label = "Time", Value = m.Result, Icon = "timer", Color = Gold } );
 		menu.Stats.Add( new PluginMenuStat { Label = "Explosives", Value = m.ResultUsed, Icon = "local_fire_department", Color = Accent } );
+		if ( m.Defended ) menu.Stats.Add( new PluginMenuStat { Label = "Defenders killed", Value = m.Downed.ToString(), Icon = "my_location", Color = Accent } );
 		for ( var i = 0; i < _bases.Count; i++ )
 			menu.Buttons.Add( new PluginMenuButton { Group = "Raid again", Label = $"{_bases[i].Label} base", Icon = _bases[i] == m.Base ? "restart_alt" : "home", Selected = _bases[i] == m.Base, Command = $"/raidtraining retry {i + 1}" } );
 		menu.Buttons.Add( new PluginMenuButton { Label = "Best times", Icon = "timer", Bottom = true, Command = "/raidtraining top" } );
@@ -719,8 +958,64 @@ public class RaidTraining : RustPlugin
 	{
 		var m = MatchOf( player );
 		if ( m == null || prop != m.Loot || m.State != "raid" ) return;
-		if ( InVault( m, player ) ) End( m, player );
-		else Reply( player, "Get into the loot room first." );
+		if ( !InVault( m, player.WorldPosition ) ) { Reply( player, "Get into the loot room first." ); return; }
+		foreach ( var bot in m.Guards )
+			if ( Alive( bot ) && InVault( m, bot.WorldPosition ) ) { Reply( player, "Kill the defenders in the loot room first." ); return; }
+		End( m, player );
+	}
+
+	/// <summary>Rooms build nothing but charges: this one ticks for 5 seconds, and the room behind hears it.</summary>
+	public override void OnBuilt( RustPlayer player, GameObject placed )
+	{
+		var m = MatchOf( player );
+		if ( m != null ) Defend( m, placed.WorldPosition );
+	}
+
+	/// <summary>The raid this piece, door or box belongs to, null: none.</summary>
+	RaidMatch MatchAt( GameObject target )
+	{
+		var room = RoomOf( target );
+		if ( room == null ) return null;
+		foreach ( var m in _matches ) if ( m.Room == room ) return m;
+		return null;
+	}
+
+	/// <summary>A grenade, or a charge in the corner of a wall, which OnBuilt leaves out. 60: hit itself, not through another wall.</summary>
+	public override bool? CanDamageBuilding( GameObject target, RustLegacy.DamageInfo info )
+	{
+		var m = info.Amount >= 60f ? MatchAt( target ) : null;
+		if ( m != null ) Defend( m, target.WorldPosition );
+		return null;
+	}
+
+	public override void OnBuildingDestroyed( GameObject target, RustPlayer attacker, RustLegacy.DamageInfo info )
+	{
+		var m = MatchAt( target );
+		if ( m == null ) return;
+		Defend( m, target.WorldPosition );   // worn down by small hits alone
+		SendOne( m );
+	}
+
+	public override bool? CanBotTarget( HostileBot bot, RustPlayer player )
+	{
+		var m = MatchAt( bot.GameObject );
+		if ( m == null ) return null;
+		return m.State == "raid" && MatchOf( player ) == m && RealTime.Now >= m.In[player.SteamId].SafeUntil;   // not who watches
+	}
+
+	public override void OnBotKilled( HostileBot bot, RustPlayer killer, RustLegacy.DamageInfo info )
+	{
+		RaidMatch m = null;
+		foreach ( var other in _matches ) if ( other.Guards.Contains( bot ) ) m = other;
+		if ( m == null ) return;
+		bot.Inventory.Clear();   // no bag
+		m.Guards.Remove( bot );
+		m.Outside.Remove( bot );
+		if ( m.State != "raid" || killer == null || MatchOf( killer ) != m ) return;
+		m.Downed++;
+		m.GoAt = Math.Min( RealTime.NowDouble, m.GoAt + _config.KillSeconds );
+		var healed = !killer.IsDead && CountItem( killer, Medkit ) < 5 && Give( killer, Medkit, 1 ) == 0;
+		Notify( killer, new PluginNotice { Id = "kill", Title = $"{bot.DisplayName} killed", Text = healed ? $"-{_config.KillSeconds:0} s, and a medkit" : $"-{_config.KillSeconds:0} s", Icon = "my_location", Color = "#5be16b", Seconds = 3f } );
 	}
 
 	public override void OnPlayerDisconnected( RustPlayer player )
@@ -733,7 +1028,7 @@ public class RaidTraining : RustPlugin
 	public override string CanRunCommand( RustPlayer player, string command, string[] args ) =>
 		MatchOf( player ) != null && command != "raidtraining" && !IsAdmin( player ) ? "Leave the game first: /raidtraining leave" : null;
 
-	/// <summary>Raiders only hurt themselves, and only while the clock runs.</summary>
+	/// <summary>Raiders are hurt by themselves and by the defenders, and only while the clock runs.</summary>
 	public override bool? CanTakeDamage( RustPlayer victim, RustLegacy.DamageInfo info )
 	{
 		var m = MatchOf( victim );
@@ -741,7 +1036,9 @@ public class RaidTraining : RustPlugin
 		if ( m.State != "raid" ) return false;
 		if ( info.Attacker == null || !info.Attacker.IsValid() ) return null;
 		var attacker = info.Attacker.Components.GetInAncestorsOrSelf<RustPlayer>();
-		return attacker == null || attacker == victim ? null : false;
+		if ( attacker == victim ) return null;
+		if ( attacker != null ) return false;
+		return RealTime.Now < m.In[victim.SteamId].SafeUntil ? false : null;   // a defender
 	}
 
 	/// <summary>Back to the start at once, the clock runs on.</summary>
@@ -750,8 +1047,13 @@ public class RaidTraining : RustPlugin
 		var m = MatchOf( player );
 		if ( m == null ) return;
 		m.In[player.SteamId].Kept = SaveInventory( player );
+		if ( m.Defended && m.State == "raid" )
+		{
+			m.GoAt -= _config.DeathSeconds;
+			foreach ( var bot in m.Outside ) if ( Alive( bot ) ) bot.GoTo = bot.Home;   // not at the start, waiting for them
+		}
 		Respawn( player );
-		Notify( player, new PluginNotice { Title = "You died", Text = "Back to the start: the clock runs on", Icon = "favorite", Color = "#ff5040", Seconds = 4f } );
+		Notify( player, new PluginNotice { Title = "You died", Text = m.Defended ? $"Back to the start, +{_config.DeathSeconds:0} s" : "Back to the start: the clock runs on", Icon = "favorite", Color = "#ff5040", Seconds = 4f } );
 	}
 
 	public override Vector3? OnPlayerRespawn( RustPlayer player )
@@ -769,6 +1071,12 @@ public class RaidTraining : RustPlugin
 		if ( f.Kept != null ) RestoreInventory( player, f.Kept );
 		else player.Inventory.Clear();
 		f.Kept = null;
+		f.SafeUntil = RealTime.Now + SafeSeconds;
+		if ( !m.Defended || m.State != "raid" ) return;
+		Arm( f, false );
+		Arm( f, true );
+		HoldSlot( player, 1 );
+		LookAt( player, m.Built.WorldPosition + Vector3.Up * 60f );
 	}
 
 	/// <summary>No key and no code: only explosives open them.</summary>

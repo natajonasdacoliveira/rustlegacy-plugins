@@ -1,12 +1,15 @@
-// TTT: Trouble in Terrorist Town, after the Garry's Mod gamemode. One of you is not what they say. /ttt opens the Games window: create a match or join one; it starts with 4 real players (bots
-// cannot keep a secret). Everyone looks for a weapon in a rad town, then one player in four, at random and told in secret, must kill the
-// others before the time runs out. Nobody announces a death: E on a body tells everyone who it was, what they were, and the weapon.
+// TTT: Trouble in Terrorist Town, after the Garry's Mod gamemode. One of you is not what they say. /ttt opens the Games window: create a match or join one.
+// Bots fill it, one player is enough; without them it starts with 4. Everyone looks for a weapon in a rad town, then one player in four, at
+// random and told in secret, must kill the others before the time runs out. Nobody announces a death: E on a body tells everyone who it was, what they were, and the weapon.
 // The innocents win when the traitors are dead or the time is out, the traitors when no innocent is left. Who falls watches, and only talks
 // to the others who watch.
+// The bots are innocents or traitors like anyone. They look for a weapon, walk about and examine the bodies they meet; a traitor strikes who is alone with
+// it, an innocent only shoots who hurt it or who it saw kill, and forgives once the body turns out to be a traitor's. When no player is left,
+// the round ends and their side has lost.
 // Several matches run at once, each in its own room (PluginRoom): the island and the other matches never see, hear or touch it.
 // Your own inventory, health and position are put aside while you play and given back at the end, when you leave, when you disconnect and
 // after a crash.
-// Admins: /ttt start starts now, with fewer players too (alone: a practice, you are the traitor), /ttt stop.
+// Admins: /ttt start starts now, with fewer players too (alone without bots: a practice, you are the traitor), /ttt stop.
 // Install: copy this file into the server's data folder, plugins/TTT.cs. Settings: plugins/config/TTT.json.
 // Script engine rules: test objects with != null, no static fields that change, callbacks with one parameter at most.
 using RustLegacy;
@@ -31,9 +34,15 @@ public class TraitorConfig
 	public int MaxMatches { get; set; } = 4;
 	/// <summary>Players choose the place and the length of a match they create; false: only admins.</summary>
 	public bool PlayersCreate { get; set; } = true;
-	/// <summary>Players for a match to start by itself, 4 at least.</summary>
+	/// <summary>Players for a match without bots to start by itself, 4 at least.</summary>
 	public int MinPlayers { get; set; } = 4;
 	public int MaxPlayers { get; set; } = 12;
+	/// <summary>Bots fill a match up to this many players; who creates one can change it. Less than 4: no bots.</summary>
+	public int Bots { get; set; } = 8;
+	/// <summary>Bots in all the matches together.</summary>
+	public int MaxBots { get; set; } = 24;
+	/// <summary>Aim of a bot, 0 (poor) to 1 (deadly).</summary>
+	public float BotAccuracy { get; set; } = 0.35f;
 	/// <summary>One traitor for this many players, one at least.</summary>
 	public int PlayersPerTraitor { get; set; } = 4;
 	/// <summary>Meters from the middle of the arena to its wall.</summary>
@@ -60,9 +69,13 @@ public class TraitorConfig
 	};
 }
 
+/// <summary>A player or a bot.</summary>
 public class TraitorPlayer
 {
+	/// <summary>Null for a bot.</summary>
 	public RustPlayer P { get; set; }
+	/// <summary>A bot: its body, null once dead.</summary>
+	public HostileBot Body { get; set; }
 	public string Nick { get; set; } = "";
 	/// <summary>A traitor. Only ever told through ShowMenu and Notify, sent to that player alone: every game receives the HUD and the buttons of
 	/// all the others, and a cheat would read it there.</summary>
@@ -70,6 +83,18 @@ public class TraitorPlayer
 	/// <summary>Dead, or gone.</summary>
 	public bool Out { get; set; }
 	public int Kills { get; set; }
+	/// <summary>RealTime they last hurt someone who had done nothing: who kills them then is no murderer.</summary>
+	public float StruckAt { get; set; } = -1000f;
+	/// <summary>A bot: it has a weapon; it fights; who it is after.</summary>
+	public bool Armed { get; set; }
+	public bool Drawn { get; set; }
+	public TraitorPlayer Prey { get; set; }
+	/// <summary>A bot: who hurt it, and who it saw kill. The only roles it ever guesses; a traitor knows its own side, as the players do.</summary>
+	public List<TraitorPlayer> Knows { get; set; } = new List<TraitorPlayer>();
+	/// <summary>A bot, RealTime: of its next walk, of a traitor's next attempt, and until when it looks for a prey out of sight.</summary>
+	public float MoveAt { get; set; }
+	public float StrikeAt { get; set; }
+	public float LostAt { get; set; }
 }
 
 public class TraitorBody
@@ -78,6 +103,8 @@ public class TraitorBody
 	public string Nick { get; set; } = "";
 	public bool Bad { get; set; }
 	public string Weapon { get; set; } = "";
+	/// <summary>Who did it, null: nobody.</summary>
+	public TraitorPlayer By { get; set; }
 	/// <summary>RealTime of the death.</summary>
 	public float At { get; set; }
 	public bool Found { get; set; }
@@ -91,6 +118,8 @@ public class TraitorMatch
 	/// <summary>An evening of Party plays it: they are all there.</summary>
 	public bool Together { get; set; }
 	public float Minutes { get; set; }
+	/// <summary>Bots join until there are this many players.</summary>
+	public int Fill { get; set; }
 	/// <summary>"Random" until it starts; Vote: those who wait choose.</summary>
 	public string Place { get; set; } = "Random";
 	public PlaceVote Vote { get; set; }
@@ -103,14 +132,17 @@ public class TraitorMatch
 	public PluginRoom Room { get; set; }
 	/// <summary>SteamID → who plays, or watches since they fell.</summary>
 	public Dictionary<string, TraitorPlayer> In { get; set; } = new Dictionary<string, TraitorPlayer>();
-	/// <summary>Everyone who started, those who left too.</summary>
+	public List<TraitorPlayer> Bots { get; set; } = new List<TraitorPlayer>();
+	/// <summary>Everyone who started, bots and those who left too.</summary>
 	public List<TraitorPlayer> All { get; set; } = new List<TraitorPlayer>();
 	public List<TraitorBody> Bodies { get; set; } = new List<TraitorBody>();
+	/// <summary>The bags with a weapon, for the bots.</summary>
+	public List<ItemContainer> Guns { get; set; } = new List<ItemContainer>();
 	/// <summary>Ids of the bags' outlines.</summary>
 	public List<string> Glows { get; set; } = new List<string>();
 	/// <summary>"" (waits for players), "search", "round" or "over".</summary>
 	public string State { get; set; } = "";
-	/// <summary>Started alone by an admin.</summary>
+	/// <summary>Started alone by an admin, without bots.</summary>
 	public bool Practice { get; set; }
 	/// <summary>End of the state (RealTime).</summary>
 	public float Until { get; set; }
@@ -122,8 +154,12 @@ public class TTT : RustPlugin
 	const string Accent = "#b98cff";
 	const string Red = "#ff5040";
 	const string Green = "#5be16b";
+	const float Meter = 39.37f;
+	/// <summary>Teams of the bots: a fighter leaves its own alone. Everyone is of the crowd but a traitor who attacks, or who a bot knows.</summary>
+	const string Crowd = "crowd";
+	const string Hunter = "hunter";
 
-	public override string Description => "Trouble in Terrorist Town: a hidden traitor among you, weapons to find, bodies that talk. From 4 players. /ttt";
+	public override string Description => "Trouble in Terrorist Town: a hidden traitor among you, weapons to find, bodies that talk. Bots fill the match. /ttt";
 
 	TraitorConfig _config;
 	readonly List<TraitorMatch> _matches = new List<TraitorMatch>();
@@ -132,13 +168,14 @@ public class TTT : RustPlugin
 	readonly Dictionary<string, string> _shown = new Dictionary<string, string>();
 	/// <summary>RealTime of the last call for players.</summary>
 	float _saidAt = -1000f;
+	readonly List<string> _names = new List<string> { "Bones", "Rusty", "Viper", "Gravel", "Moose", "Ghost", "Dagger", "Tank", "Pixel", "Scrap", "Wolf", "Nails" };
 
 	public override string TileNote( RustPlayer player )
 	{
 		var waiting = 0;
 		var playing = 0;
 		foreach ( var m in _matches ) { waiting += m.Waiting.Count; playing += m.In.Count; }
-		return waiting > 0 ? $"{waiting} / {_config.MinPlayers} waiting" : playing > 0 ? $"{playing} playing" : "";
+		return waiting > 0 ? $"{waiting} waiting" : playing > 0 ? $"{playing} playing" : "";
 	}
 
 	public override void OnLoaded()
@@ -146,6 +183,7 @@ public class TTT : RustPlugin
 		_config = LoadConfig<TraitorConfig>();
 		_config.MinPlayers = Math.Max( 4, _config.MinPlayers );   // three: the first death tells who it is
 		_config.MaxPlayers = Math.Clamp( _config.MaxPlayers, _config.MinPlayers, 30 );
+		_config.Bots = Math.Clamp( _config.Bots, 0, Math.Min( _names.Count, _config.MaxPlayers ) );
 		_config.PlayersPerTraitor = Math.Max( 3, _config.PlayersPerTraitor );
 		_config.Radius = Math.Clamp( _config.Radius, 20f, 150f );
 		AddCommand( "ttt", OnCommand, "Trouble in Terrorist Town: find the traitor", false, "join | leave | role" );
@@ -153,9 +191,10 @@ public class TTT : RustPlugin
 		ListGame( new PluginGameInfo
 		{
 			Title = "TTT", Command = "ttt", Icon = "theater_comedy", Color = Accent,
-			Description = $"One player in {_config.PlayersPerTraitor} is secretly a traitor and kills the others; find them first. <b>It needs {_config.MinPlayers} real players</b>: bots cannot keep a secret. You lose nothing.",
-			PlayersCreate = _config.PlayersCreate, MaxMatches = _config.MaxMatches, MinPlayers = _config.MinPlayers, MaxPlayers = _config.MaxPlayers,
-			Fields = new List<PluginMenuField> { PlaceField( PlaceNames, "", true ), new PluginMenuField { Id = "minutes", Label = "Minutes", Type = "slider", Min = 2f, Max = 10f, Value = _config.Minutes.ToString() } },
+			Description = $"One player in {_config.PlayersPerTraitor} is secretly a traitor and kills the others; find them first. {(_config.Bots >= 4 ? "Bots fill the match." : $"It starts by itself with {_config.MinPlayers} players.")} You lose nothing.",
+			PlayersCreate = _config.PlayersCreate, MaxMatches = _config.MaxMatches, MinPlayers = _config.Bots >= 4 ? 1 : _config.MinPlayers, MaxPlayers = _config.MaxPlayers,
+			Fields = new List<PluginMenuField> { PlaceField( PlaceNames, "", true ), new PluginMenuField { Id = "minutes", Label = "Minutes", Type = "slider", Min = 2f, Max = 10f, Value = _config.Minutes.ToString() },
+				new PluginMenuField { Id = "bots", Label = "Bots", Hint = "They join until there are this many players, 4 at least", Type = "slider", Min = 0f, Max = Math.Min( _names.Count, _config.MaxPlayers ), Value = _config.Bots.ToString() } },
 			Pages = new List<PluginTile>
 			{
 				new PluginTile { Label = "Rules", Icon = "help", Command = "/ttt role", Description = "And your role, during a match" },
@@ -180,12 +219,45 @@ public class TTT : RustPlugin
 		return null;
 	}
 
+	TraitorMatch MatchOf( HostileBot bot )
+	{
+		foreach ( var m in _matches ) if ( Who( m, bot ) != null ) return m;
+		return null;
+	}
+
+	TraitorPlayer Who( TraitorMatch m, HostileBot bot )
+	{
+		if ( bot != null ) foreach ( var f in m.Bots ) if ( f.Body == bot ) return f;
+		return null;
+	}
+
+	/// <summary>The player or bot behind an attack, null: nobody of this match.</summary>
+	TraitorPlayer Who( TraitorMatch m, GameObject attacker )
+	{
+		if ( attacker == null || !attacker.IsValid() ) return null;
+		var bot = attacker.Components.GetInAncestorsOrSelf<HostileBot>();
+		if ( bot != null ) return Who( m, bot );
+		var player = attacker.Components.GetInAncestorsOrSelf<RustPlayer>();
+		return player != null && MatchOf( player ) == m ? m.In[player.SteamId] : null;
+	}
+
+	/// <summary>The living body, null: none.</summary>
+	GameObject ThingOf( TraitorPlayer f )
+	{
+		if ( f.Out ) return null;
+		if ( f.P != null ) return f.P.IsValid() && !f.P.IsDead ? f.P.GameObject : null;
+		return f.Body != null && f.Body.IsValid() ? f.Body.GameObject : null;
+	}
+
 	int Left( TraitorMatch m, bool bad )
 	{
 		var n = 0;
-		foreach ( var f in m.In.Values ) if ( f.Bad == bad && !f.Out ) n++;
+		foreach ( var f in m.All ) if ( f.Bad == bad && !f.Out ) n++;
 		return n;
 	}
+
+	/// <summary>With bots, one player is enough.</summary>
+	int Needed( TraitorMatch m ) => m.Fill >= 4 ? 1 : _config.MinPlayers;
 
 	// ------------------------------------------------------------------ the Games window
 
@@ -196,7 +268,7 @@ public class TTT : RustPlugin
 		foreach ( var m in _matches )
 		{
 			var waits = m.State == "";
-			list.Add( new PluginMatch { Id = m.Id, Place = m.Vote != null ? "Vote" : m.Place, State = waits ? $"{m.Waiting.Count} of the {_config.MinPlayers} players it needs" : "playing",
+			list.Add( new PluginMatch { Id = m.Id, Place = m.Vote != null ? "Vote" : m.Place, State = !waits ? "playing" : Needed( m ) == 1 ? "waiting" : $"{m.Waiting.Count} of the {_config.MinPlayers} players it needs",
 				Players = waits ? m.Waiting.Count : m.In.Count, MaxPlayers = _config.MaxPlayers, Closed = !waits, Private = m.Private, MayStart = Held( m ) && m.Waiting[0] == player.SteamId, Inside = m.Waiting.Contains( player.SteamId ) || MatchOf( player ) == m } );
 		}
 		return list;
@@ -213,6 +285,9 @@ public class TTT : RustPlugin
 		string typed = options["minutes"];   // a typed word: the script engine wants it for an out argument
 		float minutes;
 		if ( float.TryParse( typed, out minutes ) ) m.Minutes = minutes;
+		string typedBots = options["bots"];
+		int bots;
+		if ( int.TryParse( typedBots, out bots ) ) m.Fill = bots;
 		Register( player, m );
 		if ( !isPrivate ) Invite( player, m );
 	}
@@ -302,7 +377,7 @@ public class TTT : RustPlugin
 		menu.Buttons.Add( new PluginMenuButton { Group = "Rules", Label = "Examine the bodies", Description = "No death is announced. E on the bag of a body tells everyone who it was, their role and the weapon", Icon = "person_search" } );
 		menu.Buttons.Add( new PluginMenuButton { Group = "Rules", Label = "The innocents win", Description = "When no traitor is left, or when the time runs out", Icon = "shield", Color = Green } );
 		menu.Buttons.Add( new PluginMenuButton { Group = "Rules", Label = "The traitors win", Description = "When no innocent is left", Icon = "skull", Color = Red } );
-		menu.Footer = $"From {_config.MinPlayers} real players. Who falls watches, and only those who watch hear them.";
+		menu.Footer = "Who falls watches, and only those who watch hear them.";
 		ShowMenu( p, menu );
 	}
 
@@ -320,7 +395,7 @@ public class TTT : RustPlugin
 	TraitorMatch NewMatch()
 	{
 		_lastId++;
-		var m = new TraitorMatch { Id = _lastId.ToString(), Minutes = _config.Minutes };
+		var m = new TraitorMatch { Id = _lastId.ToString(), Minutes = _config.Minutes, Fill = _config.Bots };
 		_matches.Add( m );
 		return m;
 	}
@@ -330,7 +405,7 @@ public class TTT : RustPlugin
 		m.Waiting.Add( p.SteamId );
 		Lobby( m );
 		if ( m.Vote != null ) ShowVote( p, m.Vote, "/ttt vote", Accent );
-		else if ( m.Waiting.Count < _config.MinPlayers ) Reply( p, $"It starts with {_config.MinPlayers} real players, {_config.MinPlayers - m.Waiting.Count} more needed. Go on with what you were doing: it takes you when it starts." );
+		else if ( m.Waiting.Count < Needed( m ) ) Reply( p, $"It starts with {_config.MinPlayers} real players, {_config.MinPlayers - m.Waiting.Count} more needed. Go on with what you were doing: it takes you when it starts." );
 	}
 
 	/// <summary>With a number: their choice. Without: the choices again.</summary>
@@ -341,6 +416,9 @@ public class TTT : RustPlugin
 		var place = m.Vote.Cast( p.SteamId, number );
 		if ( place == "" ) ShowVote( p, m.Vote, "/ttt vote", Accent );
 		else Reply( p, $"Your vote: <b>{place}</b>. <b>/ttt vote</b> to change it." );
+		if ( place == "" || !OnlyBots( m ) ) return;
+		m.StartsAt = 0f;   // nobody else to wait for
+		Lobby( m );
 	}
 
 	void Unregister( RustPlayer p, TraitorMatch m )
@@ -368,18 +446,21 @@ public class TTT : RustPlugin
 	/// <summary>A private match waits for its friends: who opened it starts it, or 3 minutes do.</summary>
 	bool Held( TraitorMatch m ) => m.Private && !m.Together && m.StartsAt > RealTime.Now + 5f;
 
+	/// <summary>Everyone on the server is in it, and has voted: only bots are missing.</summary>
+	bool OnlyBots( TraitorMatch m ) => m.Fill >= 4 && Players.Count() <= m.Waiting.Count && (m.Vote == null || m.Vote.AllVoted( m.Waiting ));
+
 	/// <summary>Who waits changed: the countdown, and what they see of it.</summary>
 	void Lobby( TraitorMatch m )
 	{
-		var enough = m.Waiting.Count >= _config.MinPlayers;
+		var enough = m.Waiting.Count >= Needed( m );
 		if ( !enough ) m.StartsAt = 0f;
-		else if ( m.StartsAt == 0f ) m.StartsAt = RealTime.Now + (m.Together ? 10f : m.Private ? 180f : _config.LobbySeconds);
+		else if ( m.StartsAt == 0f ) m.StartsAt = RealTime.Now + (OnlyBots( m ) ? 5f : m.Together ? 10f : m.Private ? 180f : _config.LobbySeconds);
 		foreach ( var p in Players )
 		{
 			if ( !m.Waiting.Contains( p.SteamId ) ) continue;
 			StartCard( p, Held( m ) && m.Waiting[0] == p.SteamId ? m.Waiting.Count : 0, m.StartsAt - RealTime.Now );
 			SetHud( p, "lobby", new PluginHudBlock { X = 50, Y = 9, Look = "pill", Icon = "theater_comedy", IconSize = 20, Row = true, Color = Accent,
-				Text = Held( m ) ? $"TTT, private game: {m.Waiting.Count} here" : enough ? "TTT in <b>{time}</b>, " + $"{m.Waiting.Count} players" : $"TTT: {m.Waiting.Count} / {_config.MinPlayers} players, <b>{_config.MinPlayers - m.Waiting.Count} more needed</b>",
+				Text = Held( m ) ? $"TTT, private game: {m.Waiting.Count} here" : enough ? "TTT in <b>{time}</b>, " + (m.Waiting.Count == 1 ? "1 player" : $"{m.Waiting.Count} players") : $"TTT: {m.Waiting.Count} / {_config.MinPlayers} players, <b>{_config.MinPlayers - m.Waiting.Count} more needed</b>",
 				Countdown = enough ? Math.Max( 1f, m.StartsAt - RealTime.Now ) : 0f } );
 		}
 	}
@@ -389,7 +470,7 @@ public class TTT : RustPlugin
 	{
 		if ( RealTime.Now - _saidAt < 60f ) return;
 		_saidAt = RealTime.Now;
-		var text = $"<b>{by.DisplayName}</b> wants to play <color={Accent}>TTT</color>, from {_config.MinPlayers} players.";
+		var text = $"<b>{by.DisplayName}</b> wants to play <color={Accent}>TTT</color>{(Needed( m ) == 1 ? "." : $", from {_config.MinPlayers} players.")}";
 		Broadcast( $"{text} <b>/ttt join</b> to play." );
 		foreach ( var p in Players )
 			if ( p != by && !p.IsDead && Playing( p ) == "" && RoomOf( p ) == null ) Notify( p, new PluginNotice { Id = "invite", Title = "TTT", Text = text, Icon = "theater_comedy", Color = Accent, Seconds = 12f, Accept = $"/games join ttt {m.Id}", AcceptText = "Join", RefuseText = "Not now" } );
@@ -418,11 +499,16 @@ public class TTT : RustPlugin
 			Unregister( p, m );
 			Reply( p, $"You are out of the TTT match. {why}" );
 		}
-		if ( ready.Count < (forced ? 1 : _config.MinPlayers) )
+		var free = _config.MaxBots;
+		foreach ( var other in _matches ) free -= other.Bots.Count;
+		var bots = m.Fill < 4 ? 0 : Math.Max( 0, Math.Min( free, Math.Min( m.Fill, _names.Count ) - ready.Count ) );
+		if ( ready.Count < (forced ? 1 : Needed( m )) || (!forced && ready.Count + bots < 4) )
 		{
-			foreach ( var p in ready ) Reply( p, "Not enough players any more." );
-			if ( ready.Count == 0 ) _matches.Remove( m );
-			else Lobby( m );   // they still wait
+			var waits = ready.Count > 0 && Needed( m ) > 1;
+			foreach ( var p in ready ) Reply( p, waits ? "Not enough players any more." : "Not enough players. Add bots, or try again later." );
+			if ( waits ) { Lobby( m ); return; }   // they still wait
+			foreach ( var p in ready ) Unregister( p, m );   // the other matches have the bots
+			_matches.Remove( m );
 			return;
 		}
 		if ( m.Vote != null ) m.Place = m.Vote.Winner( m.Waiting );
@@ -461,10 +547,12 @@ public class TTT : RustPlugin
 			m.Room.AddTeam( f.Nick, "#ffffff" ).Add( p );
 			p.Teleport( Spot( m ) );
 		}
-		m.Practice = m.In.Count == 1;
+		if ( m.In.Count == 0 ) { Close( m ); return; }
+		for ( var i = 0; i < bots; i++ ) PutBot( m, _names[i] );
+		m.Practice = m.All.Count == 1;
 		var bags = SpawnBags( m );
-		for ( var i = 0; i < Math.Max( 1, m.In.Count / _config.PlayersPerTraitor ); i++ ) PickTraitor( m );
-		foreach ( var f in m.All )
+		for ( var i = 0; i < Math.Max( 1, m.All.Count / _config.PlayersPerTraitor ); i++ ) PickTraitor( m );
+		foreach ( var f in m.In.Values )
 		{
 			if ( f.Bad ) Arm( f.P );
 			SetButton( f.P, "role", "My role", "/ttt role", 4 );
@@ -497,7 +585,7 @@ public class TTT : RustPlugin
 	{
 		var bags = new List<ItemContainer>();
 		if ( _config.Weapons.Count == 0 ) return bags;
-		var count = Math.Clamp( _config.Bags + _config.BagsPerPlayer * m.In.Count, 0, 60 );
+		var count = Math.Clamp( _config.Bags + _config.BagsPerPlayer * m.All.Count, 0, 60 );
 		for ( var i = 0; i < count; i++ )
 		{
 			var spot = m.Room.FreeSpot( m.Center, _config.Radius * 0.9f );
@@ -512,6 +600,7 @@ public class TTT : RustPlugin
 			var weapon = _config.Weapons[Game.Random.Int( 0, _config.Weapons.Count - 1 )];
 			Give( bag, weapon.Gun, 1 );
 			Give( bag, weapon.Ammo, weapon.Rounds );
+			m.Guns.Add( bag );
 		}
 		return bags;
 	}
@@ -540,9 +629,18 @@ public class TTT : RustPlugin
 				else
 				{
 					m.State = "round";
+					foreach ( var f in m.Bots ) f.StrikeAt = RealTime.Now + Game.Random.Float( 10f, 30f );
 					m.Until = RealTime.Now + Math.Max( 1f, m.Minutes ) * 60f;
 					m.Room.NotifyAll( new PluginNotice { Id = "role", Style = "banner", Place = "top", Title = "The hunt is on", Text = "From now on, weapons kill", Icon = "theater_comedy", Color = Accent, Seconds = 4f, Sound = "plugin_whistle" } );
 				}
+			}
+			if ( !_matches.Contains( m ) ) continue;   // the last one just left
+			foreach ( var f in m.Bots )
+			{
+				if ( f.Out || m.State == "over" ) continue;
+				if ( ThingOf( f ) != null ) { LeadBot( m, f ); continue; }
+				f.Out = true;   // something took its body away without a kill
+				Check( m );
 			}
 			foreach ( var f in m.In.Values ) ShowCard( m, f.P );
 		}
@@ -570,6 +668,8 @@ public class TTT : RustPlugin
 		if ( m.Practice ) { if ( Left( m, true ) == 0 ) End( m, false, "The practice is over" ); }
 		else if ( Left( m, true ) == 0 ) End( m, false, "No traitor is left" );
 		else if ( Left( m, false ) == 0 ) End( m, true, "No innocent is left" );
+		// the others are bots: nobody watches them for minutes, and their side does not win for the players
+		else if ( m.In.Values.All( x => x.Out ) ) { var stoppers = m.In.Values.Any( x => !x.Bad ); End( m, stoppers, stoppers ? "No player is left to stop the traitors" : "No player is left" ); }
 	}
 
 	void End( TraitorMatch m, bool traitorsWin, string why )
@@ -580,6 +680,7 @@ public class TTT : RustPlugin
 		foreach ( var f in m.All ) if ( f.Bad ) names.Add( f.Nick );
 		m.Result = traitorsWin ? "The traitors win" : "The innocents win";
 		if ( names.Count == 1 && traitorsWin ) m.Result = "The traitor wins";
+		foreach ( var f in m.Bots ) if ( ThingOf( f ) != null ) Calm( m, f );
 		foreach ( var f in m.In.Values )
 			Notify( f.P, new PluginNotice { Id = "role", Style = "banner", Place = "top", Title = m.Result, Text = $"{why}. Traitor: <b>{string.Join( ", ", names )}</b>", Icon = traitorsWin ? "skull" : "shield", Color = traitorsWin ? Red : Green, Seconds = 7f, Sound = f.Bad == traitorsWin ? "plugin_win" : "plugin_lose" } );
 		var scores = new Dictionary<string, int>();
@@ -640,13 +741,13 @@ public class TTT : RustPlugin
 	// ------------------------------------------------------------------ the bodies
 
 	/// <summary>The corpse goes after 80 seconds and has no name: a bag beside it stays, for who finds it.</summary>
-	void LeaveBody( TraitorMatch m, TraitorPlayer f, string weapon )
+	void LeaveBody( TraitorMatch m, TraitorPlayer f, TraitorPlayer by, string weapon )
 	{
-		var at = f.P.WorldPosition;
-		var ground = RoomTrace.RunIn( Scene.Trace.Ray( at + Vector3.Up * 30f, at + Vector3.Down * 2000f ).WithoutTags( "player", "trigger", "animal", "ragdoll" ), m.Room.Id );
+		var at = f.P != null ? f.P.WorldPosition : f.Body.WorldPosition;
+		var ground = RoomTrace.RunIn( Scene.Trace.Ray( at + Vector3.Up * 30f, at + Vector3.Down * 2000f ).WithoutTags( "player", "hostilebot", "trigger", "animal", "ragdoll" ), m.Room.Id );
 		var bag = m.Room.SpawnProp( "models/legacy/lootsack/lootsack.vmdl", ground.Hit ? ground.EndPosition : at, Game.Random.Float( 0f, 360f ) );
 		SetPropUse( bag, "Examine the body" );
-		m.Bodies.Add( new TraitorBody { Bag = bag, Nick = f.Nick, Bad = f.Bad, Weapon = weapon, At = RealTime.Now } );
+		m.Bodies.Add( new TraitorBody { Bag = bag, Nick = f.Nick, Bad = f.Bad, Weapon = weapon, By = by, At = RealTime.Now } );
 	}
 
 	public override void OnPropUse( RustPlayer player, GameObject prop )
@@ -656,13 +757,245 @@ public class TTT : RustPlugin
 		foreach ( var body in m.Bodies )
 		{
 			if ( body.Bag != prop || body.Found ) continue;
-			body.Found = true;
-			var role = body.Bad ? "Traitor" : "Innocent";
-			SetPropUse( prop, "" );
-			SetPropText( prop, $"{body.Nick}\n{role}", body.Bad ? Red : Green, 14f, 0.8f, 25f );
-			m.Room.NotifyAll( new PluginNotice { Style = "banner", Place = "top", Title = $"{body.Nick} is dead", Text = $"<b>{role}</b>, {(int)(RealTime.Now - body.At)} seconds ago{(body.Weapon == "" ? "" : $", {body.Weapon}")}. Found by {player.DisplayName}", Icon = "person_search", Color = body.Bad ? Red : Green, Seconds = 7f, Sound = "plugin_horn" } );
+			Examine( m, body, player.DisplayName );
 			return;
 		}
+	}
+
+	void Examine( TraitorMatch m, TraitorBody body, string finder )
+	{
+		body.Found = true;
+		var role = body.Bad ? "Traitor" : "Innocent";
+		SetPropUse( body.Bag, "" );
+		SetPropText( body.Bag, $"{body.Nick}\n{role}", body.Bad ? Red : Green, 14f, 0.8f, 25f );
+		m.Room.NotifyAll( new PluginNotice { Style = "banner", Place = "top", Title = $"{body.Nick} is dead", Text = $"<b>{role}</b>, {(int)(RealTime.Now - body.At)} seconds ago{(body.Weapon == "" ? "" : $", {body.Weapon}")}. Found by {finder}", Icon = "person_search", Color = body.Bad ? Red : Green, Seconds = 7f, Sound = "plugin_horn" } );
+		if ( body.Bad && body.By != null ) foreach ( var f in m.Bots ) f.Knows.Remove( body.By );   // who killed a traitor did well
+	}
+
+	// ------------------------------------------------------------------ the bots
+
+	/// <summary>Empty-handed whatever its role: the others must not know either.</summary>
+	void PutBot( TraitorMatch m, string name )
+	{
+		DefineBot( new PluginBot { Name = name, Behavior = "fighter", Kit = new Dictionary<string, int>(), Range = _config.Radius, Accuracy = _config.BotAccuracy, Team = Crowd } );   // each time: another game may use the name
+		var body = m.Room.SpawnBot( name, Spot( m ), Game.Random.Float( 0f, 360f ) );
+		if ( body == null ) return;
+		body.Field = m.Room.WatchFly;
+		var f = new TraitorPlayer { Nick = name, Body = body };
+		m.Bots.Add( f );
+		m.All.Add( f );
+		Calm( m, f );
+	}
+
+	/// <summary>One of the crowd: it walks and fights nobody.</summary>
+	void Calm( TraitorMatch m, TraitorPlayer f )
+	{
+		f.Drawn = false;
+		f.Prey = null;
+		f.MoveAt = 0f;
+		f.Body.Home = m.Center;
+		f.Body.FightRange = _config.Radius;
+		f.Body.Rush = true;
+		f.Body.GoTo = f.Body.WorldPosition;
+		f.Body.Team = f.Bad && Known( m, f ) ? Hunter : Crowd;
+	}
+
+	/// <summary>It fights who is around its prey, and only them: the teams say which bots, CanBotTarget which players. shortcut: another traitor bot beside
+	/// the prey is aimed at too, unhurt, until the game asks plugins which bot a bot may fight.</summary>
+	void Draw( TraitorPlayer f, TraitorPlayer prey )
+	{
+		f.Drawn = true;
+		f.Prey = prey;
+		f.LostAt = RealTime.Now + 5f;
+		if ( prey.Body != null ) prey.Body.Team = f.Bad ? Crowd : Hunter;
+		if ( f.Bad )
+		{
+			f.Body.Team = Hunter;
+			if ( !f.Armed ) Equip( f, _config.TraitorKit );
+		}
+		f.Body.Home = ThingOf( prey ).WorldPosition;
+		f.Body.FightRange = 12f;
+		f.Body.Rush = false;
+		f.Body.GoTo = null;
+	}
+
+	void Equip( TraitorPlayer f, List<TraitorItem> items )
+	{
+		var kit = new Dictionary<string, int>();
+		foreach ( var item in items ) kit[item.Item] = item.Amount;
+		EquipBot( f.Body, kit );
+		f.Armed = true;
+	}
+
+	/// <summary>The weapon of this bag, and ammo to last: the bag goes.</summary>
+	void TakeGun( TraitorMatch m, TraitorPlayer f, ItemContainer bag )
+	{
+		m.Guns.Remove( bag );
+		foreach ( var weapon in _config.Weapons )
+		{
+			var gun = ItemDatabase.Find( weapon.Gun );
+			if ( f.Armed || gun == null || !bag.Has( gun, 1 ) ) continue;
+			Equip( f, new List<TraitorItem> { new TraitorItem { Item = weapon.Gun }, new TraitorItem { Item = weapon.Ammo, Amount = 120 } } );
+			bag.GameObject.Destroy();
+		}
+	}
+
+	/// <summary>A living bot knows what this one did.</summary>
+	bool Known( TraitorMatch m, TraitorPlayer f ) => m.Bots.Any( x => !x.Out && x.Bad != f.Bad && x.Knows.Contains( f ) );
+
+	/// <summary>Who this bot may hurt: a traitor all the innocents, an innocent only who it knows something about.</summary>
+	bool Foes( TraitorPlayer bot, TraitorPlayer other ) => bot != other && (bot.Bad ? !other.Bad : bot.Knows.Contains( other ));
+
+	float Apart( GameObject a, GameObject b ) => a.WorldPosition.Distance( b.WorldPosition ) / Meter;
+
+	/// <summary>Within this many meters, and nothing between them.</summary>
+	bool Sees( TraitorMatch m, GameObject a, GameObject b, float meters ) => Apart( a, b ) < meters
+		&& !RoomTrace.RunIn( Scene.Trace.Ray( a.WorldPosition + Vector3.Up * 60f, b.WorldPosition + Vector3.Up * 50f ).WithoutTags( "player", "hostilebot", "trigger", "animal", "ragdoll" ), m.Room.Id ).Hit;
+
+	/// <summary>Every second.</summary>
+	void LeadBot( TraitorMatch m, TraitorPlayer f )
+	{
+		var me = f.Body.GameObject;
+		if ( !f.Armed )
+			foreach ( var bag in m.Guns.ToList() )
+			{
+				if ( !bag.IsValid() ) m.Guns.Remove( bag );   // a player emptied it
+				else if ( !f.Armed && Apart( me, bag.GameObject ) < 2f ) TakeGun( m, f, bag );
+			}
+		if ( m.State == "round" && Fight( m, f ) ) return;
+		if ( !f.Bad )
+			foreach ( var body in m.Bodies )
+			{
+				if ( body.Found || !Sees( m, me, body.Bag, 20f ) ) continue;
+				if ( Apart( me, body.Bag ) < 2.5f ) { Examine( m, body, f.Nick ); break; }
+				if ( f.Body.GoTo != body.Bag.WorldPosition ) { f.Body.GoTo = body.Bag.WorldPosition; f.MoveAt = RealTime.Now + 10f; }   // 10 s: it may not get there
+				break;
+			}
+		if ( RealTime.Now < f.MoveAt ) return;
+		f.MoveAt = RealTime.Now + Game.Random.Float( 6f, 14f );
+		f.Body.GoTo = Spot( m );
+		if ( !f.Armed && m.Guns.Count > 0 )
+		{
+			// the nearest of a few: not all of them to the same one, nor for ever to one out of reach
+			var best = m.Guns[Game.Random.Int( 0, m.Guns.Count - 1 )];
+			for ( var i = 0; i < 4; i++ )
+			{
+				var bag = m.Guns[Game.Random.Int( 0, m.Guns.Count - 1 )];
+				if ( Apart( me, bag.GameObject ) < Apart( me, best.GameObject ) ) best = bag;
+			}
+			f.Body.GoTo = best.WorldPosition;
+		}
+		else if ( Game.Random.Int( 0, 9 ) < (f.Bad ? 6 : 3) )   // toward someone, as people do
+		{
+			var to = ThingOf( m.All[Game.Random.Int( 0, m.All.Count - 1 )] );
+			if ( to != null && to != me ) f.Body.GoTo = to.WorldPosition;
+		}
+	}
+
+	/// <summary>False: nobody to fight, it walks on. A traitor waits to be alone with someone, unless it was found out, was hurt, or the time is short.</summary>
+	bool Fight( TraitorMatch m, TraitorPlayer f )
+	{
+		var me = f.Body.GameObject;
+		TraitorPlayer near = null;
+		var best = 0f;
+		var around = 0;
+		foreach ( var other in m.All )
+		{
+			var body = ThingOf( other );
+			if ( body == null || !Foes( f, other ) || !Sees( m, me, body, 30f ) ) continue;
+			around++;
+			var far = Apart( me, body ) * (f.Knows.Contains( other ) || other.Prey == f ? 0.4f : 1f);   // who shoots at it first
+			if ( near != null && far >= best ) continue;
+			near = other;
+			best = far;
+		}
+		var now = RealTime.Now;
+		if ( near == null )
+		{
+			if ( !f.Drawn ) return false;
+			if ( now < f.LostAt && !f.Prey.Out ) return true;   // just behind that wall
+			Calm( m, f );
+			f.StrikeAt = now + Game.Random.Float( 12f, 25f );
+			return false;
+		}
+		if ( !f.Bad )
+		{
+			if ( f.Armed ) { Draw( f, near ); return true; }
+			if ( now < f.MoveAt ) return true;
+			f.MoveAt = now + 3f;
+			f.Body.GoTo = AwayFrom( m, ThingOf( near ).WorldPosition );
+			return true;
+		}
+		var sure = f.Knows.Contains( near ) || Known( m, f );
+		var hurried = m.Until - now < m.Minutes * 60f * 0.3f;
+		if ( f.Drawn ? sure || around == 1 || hurried : sure || (now >= f.StrikeAt && best < 15f && (around == 1 || hurried)) ) { Draw( f, near ); return true; }
+		if ( !f.Drawn ) return false;
+		Calm( m, f );   // company came
+		f.StrikeAt = now + Game.Random.Float( 12f, 25f );
+		return false;
+	}
+
+	/// <summary>Of a few free spots, the one furthest from there.</summary>
+	Vector3 AwayFrom( TraitorMatch m, Vector3 danger )
+	{
+		var best = Spot( m );
+		for ( var i = 0; i < 4; i++ )
+		{
+			var spot = Spot( m );
+			if ( spot.Distance( danger ) > best.Distance( danger ) ) best = spot;
+		}
+		return best;
+	}
+
+	/// <summary>A hit that counts: a bot knows who did it and turns on them. A bot that shoots who it saw kill is not the one who started.</summary>
+	void Struck( TraitorPlayer by, TraitorPlayer victim )
+	{
+		if ( by == victim ) return;
+		if ( RealTime.Now - victim.StruckAt > 15f && (by.P != null || by.Bad) ) by.StruckAt = RealTime.Now;
+		if ( victim.P != null || (victim.Bad && by.Bad) ) return;
+		if ( !victim.Knows.Contains( by ) ) victim.Knows.Add( by );
+		if ( victim.Armed && !victim.Drawn && ThingOf( by ) != null ) Draw( victim, by );
+	}
+
+	/// <summary>The bots who saw it remember who killed. Not an innocent bot, which only fires at a killer, nor who stopped someone who had struck first.</summary>
+	void Witness( TraitorMatch m, TraitorPlayer victim, TraitorPlayer by )
+	{
+		var killer = ThingOf( by );
+		if ( killer == null || (by.P == null && !by.Bad) || RealTime.Now - victim.StruckAt < 15f ) return;
+		foreach ( var f in m.Bots )
+		{
+			var me = ThingOf( f );
+			if ( me == null || f.Bad || f.Knows.Contains( by ) || !Sees( m, me, killer, 25f ) ) continue;
+			var way = killer.WorldPosition - me.WorldPosition;
+			if ( way.Length < 4f * Meter || f.Body.WorldRotation.Forward.Dot( way ) > 0f ) f.Knows.Add( by );   // not behind its back
+		}
+	}
+
+	public override bool? CanBotTarget( HostileBot bot, RustPlayer player )
+	{
+		var m = MatchOf( bot );
+		if ( m == null ) return null;
+		var f = Who( m, bot );
+		return m.State == "round" && f.Drawn && MatchOf( player ) == m && !m.In[player.SteamId].Out && Foes( f, m.In[player.SteamId] );
+	}
+
+	public override bool? CanDamageBot( HostileBot bot, RustLegacy.DamageInfo info )
+	{
+		var m = MatchOf( bot );
+		if ( m == null ) return null;
+		var f = Who( m, bot );
+		var by = Who( m, info.Attacker );
+		if ( m.State != "round" || by == null || (by.P == null && !Foes( by, f )) ) return false;
+		Struck( by, f );
+		return true;
+	}
+
+	public override void OnBotKilled( HostileBot bot, RustPlayer killer, RustLegacy.DamageInfo info )
+	{
+		var m = MatchOf( bot );
+		if ( m == null ) return;
+		bot.Inventory.Clear();   // no bag with a name on it
+		Fell( m, Who( m, bot ), info );
 	}
 
 	// ------------------------------------------------------------------ hooks
@@ -680,8 +1013,14 @@ public class TTT : RustPlugin
 	public override bool? CanTakeDamage( RustPlayer victim, RustLegacy.DamageInfo info )
 	{
 		var m = MatchOf( victim );
-		if ( m == null || (m.State == "round" && !m.In[victim.SteamId].Out) ) return null;
-		return false;
+		if ( m == null ) return null;
+		var f = m.In[victim.SteamId];
+		if ( m.State != "round" || f.Out ) return false;
+		var by = Who( m, info.Attacker );
+		if ( by == null ) return null;
+		if ( by.P == null && !Foes( by, f ) ) return false;   // a bot hurts who it is after, never who stands in the way
+		Struck( by, f );
+		return null;
 	}
 
 	/// <summary>Nothing is said: the game makes them a watcher 2 seconds later.</summary>
@@ -689,15 +1028,20 @@ public class TTT : RustPlugin
 	{
 		var m = MatchOf( player );
 		if ( m == null || m.In[player.SteamId].Out ) return;
-		var f = m.In[player.SteamId];
-		f.Out = true;
 		m.Room.Watch( player );
-		RustPlayer killer = null;
-		if ( info.Attacker != null && info.Attacker.IsValid() ) killer = info.Attacker.Components.GetInAncestorsOrSelf<RustPlayer>();
-		if ( killer != null && killer != player && MatchOf( killer ) == m ) m.In[killer.SteamId].Kills++;
-		var weapon = killer != null && killer != player && info.Weapon != null ? info.Weapon : "";
+		Fell( m, m.In[player.SteamId], info );
+	}
+
+	void Fell( TraitorMatch m, TraitorPlayer f, RustLegacy.DamageInfo info )
+	{
+		f.Out = true;
+		var by = Who( m, info.Attacker );
+		if ( by == f ) by = null;
+		if ( by != null ) by.Kills++;
+		var weapon = by != null && info.Weapon != null ? info.Weapon : "";
 		if ( info.Type == RustLegacy.DamageType.Explosion ) weapon = "an explosion";
-		LeaveBody( m, f, weapon );
+		LeaveBody( m, f, by, weapon );
+		if ( by != null ) Witness( m, f, by );
 		After( 0f, () => { if ( _matches.Contains( m ) ) Check( m ); } );
 	}
 

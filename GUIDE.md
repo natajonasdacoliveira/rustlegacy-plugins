@@ -500,8 +500,11 @@ aside while you play and given back however you leave.
 - The match starts 45 seconds after the first player joins, 5 if nobody else is online. Without bots, it waits for a fourth player (a second one for a
   private match). You go on with your survival until then.
 - The creator picks the place: a rad town, the open country, one at random, or a vote of those who wait (`/br vote`).
-- Crates of weapons, ammo, armor and medkits lie in the circle, with the loot and the animals of that part of the island. Two
+- Crates of weapons, ammo, armor and medkits lie in the circle, with the loot, the wolves and the bears of that part of the island. Two
   airdrops fall during the match, marked for everyone. No crafting.
+- Camps of barricades, houses of the rad towns and open bases of one floor fill the circle, never twice the same (`Props`, `Houses`, `Bases`), with
+  loot inside. Zombies walk around them (`Zombies`) and drop what a crate holds.
+- One gun in three comes with attachments: a silencer, a holo sight, a laser or a flashlight (`AttachmentChance`).
 - A thick green gas covers the rest of the island; from the circle you see through it, and a bright line on the ground marks its edge. The edge closes in 6 steps down to 10 m over 10 minutes (as much less as the circle is smaller), then for good, and it hurts
   more at each step.
 - One life: the fallen drop a bag and watch. The last one standing wins, with a prize when 4 players or more started a public match.
@@ -514,7 +517,8 @@ aside while you play and given back however you leave.
 Admins: `/br here` adds a place where they stand, first choice of the next matches, `/br random` picks one each time, `/br start` (alone too:
 practice), `/br stop` (the match you are in or watch, else all of them).
 
-Settings in `plugins/config/BattleRoyale.json`: matches at once, players (2 at least), radius, minutes, steps, gas, crates and their contents, prize.
+Settings in `plugins/config/BattleRoyale.json`: matches at once, players (2 at least), radius, minutes, steps, gas, crates and their contents, prize,
+what stands in the circle. `MaxObjects` (1500) and `MaxZombies` (72) count all the matches together.
 
 ### FloorIsLava
 
@@ -568,16 +572,18 @@ Settings in `plugins/config/Horde.json`: radius, players, break and wave length,
 Your own inventory, health and position are put aside while you play and given back at the end, when you leave, when you
 disconnect and after a crash.
 
-- `/prophunt`: the [Games window](#the-games-window), to join a match, watch one or create yours. Several run at once, each in its own [room](#rooms). `/prophunt join`, `/prophunt leave`, `/prophunt change`.
+- `/prophunt`: the [Games window](#the-games-window), to join a match, watch one or create yours. Several run at once, each in its own [room](#rooms). `/prophunt join`, `/prophunt leave`, `/prophunt change`, `/prophunt taunt`.
 - The match starts 30 seconds after the first player joins, 5 when nobody else is on the server: 4 rounds of 3 minutes, one hunter for four
   players. Who has hunted least is next. With `Bots` at 0, it waits for `MinPlayers` (3).
 - The creator picks the place: a rad town, an open field, one at random, or a vote of those who wait (`/prophunt vote`).
 - Small scenes fill it, indoors too: oil drums on a pallet, a workshop, a delivery, a camp. They change every match, and you hide as
   one of the things they are made of.
 - The hunters wait far from the field, blind and frozen, for 25 seconds while the others hide as a barrel, a stack of tires, a crate or a furnace.
-- Hidden players can change prop 3 times a round (a button in the inventory too), and make a noise every 30 seconds.
+- Hidden players can change prop 3 times a round, and make a noise about every 30 seconds, announced on their screen. They can taunt sooner, every
+  4 seconds at most. Each has its key and its button in the inventory.
+- Each side sees its own team: its names over their heads, and a card with who is out or found.
 - A hidden player hears their heart when a hunter comes within 12 m, twice as fast within 6 m. Nobody else hears it.
-- A missed shot costs a hunter 3 health, a hit costs nothing and gives 12 back. A hunter at 0 is out of the round.
+- Shooting a real object costs a hunter 3 health; the ground, a wall or another hunter, nothing. A hit gives 12 back. A hunter at 0 is out of the round.
 - Bots hide and hunt too, up to the number the creator picks (`Bots`, 8 by default, `MaxBots`). Everyone sees the grass, whatever their options.
 - Between two rounds, whoever was not found is outlined for everyone.
 - 1 point for each player found, 2 for each round survived. The scoreboard opens at the end.
@@ -586,7 +592,7 @@ Admins: `/prophunt here` adds a 40 m field where they stand, first choice of the
 `/prophunt random` picks a place each time, `/prophunt start` (alone too: hidden in odd rounds, hunter in even ones),
 `/prophunt stop`.
 
-Settings in `plugins/config/PropHunt.json`: players, radius, rounds, times, decoys, changes, noise, heartbeat (`HeartMeters`, 0: none), gun, shot cost, props,
+Settings in `plugins/config/PropHunt.json`: players, radius, rounds, times, decoys, changes, noise (`TauntSeconds`, `TauntCooldown`), heartbeat (`HeartMeters`, 0: none), gun, shot cost, props,
 and the `Scenes` (written as for [`room.Dress`](#rooms)).
 
 ### RaidTraining
@@ -600,6 +606,11 @@ are put aside while you play and given back at the end, when you leave, when you
 - Alone or with others, up to 6. Raiders cannot hurt each other.
 - 20 seconds to look at the base (6 alone), then everyone gets 20 C4 and 20 F1 grenades, and the clock starts.
 - The first to press E on the crate in the loot room stops the clock. The doors are locked: the way in is yours to make.
+- Armed bots defend the base. Some wait behind it and come one by one as walls and doors fall, the others are in the rooms you blast your way into.
+  The further in and the bigger the base, the harder: Rookie, Watchman, Gunman, Enforcer, Veteran, Soldier, Warden. The loot cannot be taken while
+  one lives in its room.
+- Against them you also get an MP5A4, leather armor and medkits. A kill takes 5 seconds off the clock and gives a medkit, a death adds 15.
+- Who creates the raid can do without defenders: the base alone, with its own best times.
 - A death costs time only: back to the start, with the explosives you had left. After 15 minutes the raid is lost.
 - "Start again" (plugin key 4, **N**) puts up a new base at once. At the end, the window has the three bases to go again.
 - For each base, two rankings kept by team: the best times, with the explosives they took, and the fewest explosives. A private raid does not count.
@@ -607,12 +618,13 @@ are put aside while you play and given back at the end, when you leave, when you
 Admins: `/raidtraining stop` ends the raid they are in or watch, else all of them.
 
 Settings in `plugins/config/RaidTraining.json`: raids and players at once, seconds before the clock, longest raid, `Explosives` each
-player gets (the best times of before no longer compare once they change).
+player gets (the best times of before no longer compare once they change), `Defenders` (`false`: never), `MaxDefenders` alive at once in a raid (10),
+the `Kit` against them, `DeathSeconds` and `KillSeconds`.
 
 ### TTT
 
-[TTT.cs](https://rustlegacy.io/plugins/TTT.cs): Trouble in Terrorist Town, after the Garry's Mod gamemode. One player in 4 is secretly a traitor, the others must find them. **It starts with 4
-real players**: bots cannot keep a secret. Your own inventory, health and position are put aside while you play and given back at the end,
+[TTT.cs](https://rustlegacy.io/plugins/TTT.cs): Trouble in Terrorist Town, after the Garry's Mod gamemode. One player in 4 is secretly a traitor, the others must find them.
+Bots fill the match, one player is enough. Your own inventory, health and position are put aside while you play and given back at the end,
 when you leave, when you disconnect and after a crash.
 
 - `/ttt`: the [Games window](#the-games-window), to create a match or join one that waits, where you pick or vote for the place. Several run at once, each in its own [room](#rooms). `/ttt join`, `/ttt leave`.
@@ -620,12 +632,14 @@ when you leave, when you disconnect and after a crash.
 - Each player is told their role alone, and reads it again with plugin key 4 (**N**) or `/ttt role`. The traitors know each other.
 - The traitors start armed: a silenced P250, 2 grenades and 2 large medkits.
 - No death is announced. E on the bag of a body tells everyone who it was, their role, the weapon and how long ago.
+- Bots are innocents or traitors like anyone. They look for a weapon, walk about and examine bodies. A traitor strikes who is alone with it; an innocent
+  only shoots who hurt it or who it saw kill. The round ends when no player is left.
 - The innocents win when no traitor is left or when the time runs out, the traitors when no innocent is left.
 - Who falls watches, and is only heard by the others who watch. Nobody can come and watch from outside: they could tell.
 
 Admins: `/ttt start` starts at once with fewer players (alone: a practice, as the traitor), `/ttt stop`.
 
-Settings in `plugins/config/TTT.json`: players, `PlayersPerTraitor`, radius, seconds to search, minutes, bags, `Weapons`, `TraitorKit`.
+Settings in `plugins/config/TTT.json`: players, `PlayersPerTraitor`, `Bots` (8; less than 4: none, and the match waits for `MinPlayers`), `MaxBots`, `BotAccuracy`, radius, seconds to search, minutes, bags, `Weapons`, `TraitorKit`.
 
 ### Murder
 
@@ -657,7 +671,10 @@ and after a crash.
 
 - `/race`: the [Games window](#the-games-window), to join a race, watch one or create yours: the circuit (or a random one), 1 to 5 laps and the vehicle. Several run at once, even on
   the same circuit, each in its own [room](#rooms).
-- Two tracks come with the plugin: **Easy Loop**, and **Ramp Run** with two jumps and a barrier.
+- Three circuits come with the plugin: **Easy Loop**; **Ramp Run**, with jumps, barriers and two forks where a short way is harder than the long one;
+  **Barn Road**, on the island, half on its real road and half through the woods, with tires, containers and spools on the way.
+- **Shift** with the throttle is the car's boost: 4 seconds on a gauge that fills up again in 15, and by a quarter at each checkpoint. Emptied, it
+  only comes back from a quarter.
 - The vehicle is the car. The motorbike and the minicopter are offered too while their Workshop addon (Rust Motorbike, Rust Minicopter) runs on
   the server.
 - In a minicopter, each checkpoint is an upright ring in the air, 16 m wide. Fly through them in order: a ring you missed must be
@@ -690,6 +707,7 @@ message.
 | `ramp 10 2` | A slope of 10 degrees up to 2 m high (8 to 20 degrees, 0.5 to 4 m). A landing comes right after it |
 | `landing 10 2 4` | 4 m of air (1 to 12), then a slope of 10 degrees from 2 m high down to the ground |
 | `barrier left` | Tires across the left half of the road, or the right one |
+| `fork` ... `or` ... `join` | Two ways to the same place: the pieces of the long one after `fork`, those of the short one after `or`, then `join`. Both count |
 
 The road is 12 m wide between two low walls, 1,500 m long at most, and must not cross itself. The pieces set the checkpoints:
 25 m apart at least, and none in the 40 m before a ramp, so that a car put back there can still make the jump. Leave 40 m
@@ -732,24 +750,25 @@ Settings in `plugins/config/Infection.json`: players, radius, times, kit, bots, 
 
 ### AnimalHunt
 
-[AnimalHunt.cs](https://rustlegacy.io/plugins/AnimalHunt.cs): half of you are bears and wolves, the others hunt them, and the two sides swap every round.
+[AnimalHunt.cs](https://rustlegacy.io/plugins/AnimalHunt.cs): half of you are animals, among real ones, the others hunt them, and the two sides swap every round.
 Your own inventory, health and position are put aside while you play and given back at the end, when you leave, when you
 disconnect and after a crash.
 
 - `/animalhunt`: the [Games window](#the-games-window), to join a match, watch one or create yours: the place, the rounds and their length. Several run at once, each in its own [room](#rooms). `/animalhunt join`, `/animalhunt leave`.
 - The match starts 30 seconds after the first player joins, 5 when nobody else is on the server: 4 rounds of 3 minutes. The two sides start across the field from each other.
-- The beasts see themselves in third person and bite with **left click**: the wolf runs 1.2 times as fast as a person and takes 25 health a
-  bite, the bear has twice its health, takes 40 and is a little slower than a person. Everyone sees the grass they hide in.
+- The beasts see themselves in third person and bite with **left click**: wolf, bear, boar, stag, chicken or rabbit. The smaller, the weaker the bite and
+  the fewer bullets they take. Their own animal is outlined for them alone. Everyone sees the grass they hide in.
+- Real animals of the same kinds walk the field with them (`Decoys`, 18) and hurt nobody. Killing one costs a hunter 20 health (`WrongKill`).
 - The hunters have a Bolt Action Rifle that never runs out of ammo, a hatchet and two medkits.
 - One life a round: who falls watches the others until the next one. The hunters win a round when no beast is left, the beasts when no hunter is
   left or when the time runs out.
-- Who is still alone at the start is the beast of every round, a wolf then a bear, against 3 bots (`Bots`; 0: the match waits for a second player). From two
-  players up there are no bots.
+- Who is still alone at the start is the beast of every round, against 3 bots (`Bots`; 0: the match waits for a second player), which take them for a real
+  animal until they run, bite or come near. From two players up there are no bots.
 - The side with the most rounds wins. The scoreboard shows the kills.
 
 Admins: `/animalhunt stop`.
 
-Settings in `plugins/config/AnimalHunt.json`: players, bots, radius, rounds, minutes, kit, and the `Beasts`, given out in turn (`Creature`, `Health`, `Damage`, `Speed`).
+Settings in `plugins/config/AnimalHunt.json`: players, bots, radius, rounds, minutes, kit, `Decoys`, `WrongKill`, and the `Disguises`, given out in turn (`Creature`, `Health`, `Damage`, `Speed`).
 
 ### CatamountLeague
 
@@ -759,7 +778,9 @@ disconnect and after a crash.
 
 - `/ball`: the [Games window](#the-games-window), to join a match, watch one or create yours: players on each side (1 to 4), goals to win (5), minutes (5),
   time of day. Several run at once, each in its own [room](#rooms).
-- You are at the wheel at once. Alone, it is a goal challenge: as many goals as you can in 90 seconds, from your first touch of the ball. The next ball waits in
+- Bots fill both sides at the kick-off, up to the number the creator picks (`Bots`, 4 on each side; `BotSkill`: Easy, Normal or Hard), and leave their
+  seat to who joins. Goals and wins against bots alone do not rank.
+- You are at the wheel at once. Alone and without bots, it is a goal challenge: as many goals as you can in 90 seconds, from your first touch of the ball. The next ball waits in
   another place each time, always in the same order. Your best score is kept, in a private match too; hit the ball again for another try.
 - The card shows the speed of your last hit and of the ball after it. `/ball corner` puts the ball in a corner, without the clock.
 - The goal to shoot in is marked **Score here**.
@@ -773,10 +794,10 @@ disconnect and after a crash.
 - The card shows the score, the clock and the goals, the minimap the cars and the ball. Best scorers, in matches and in the challenge: `/ball top`; goals of private matches do not count there.
 - At the end of a public match, **Y** plays the same one again (`/ball again`).
 
-There is no field to set up: the pitch, 84 m by 56, floats in the sky above the map, for those in the match only. No bots. `/ball stop` (admins)
+There is no field to set up: the pitch, 84 m by 56, floats in the sky above the map, for those in the match only. `/ball stop` (admins)
 ends the match they are in or watch, else all of them.
 
-Settings in `plugins/config/CatamountLeague.json`: matches at the same time, goals, minutes, players on each side, seconds before the kick-off, minutes of golden goal.
+Settings in `plugins/config/CatamountLeague.json`: matches at the same time, goals, minutes, players on each side, bots, seconds before the kick-off, minutes of golden goal.
 
 ### Party
 
@@ -2886,6 +2907,7 @@ The trunk and the fuel of one car, any car, the game's Catamounts included:
 | --- | --- |
 | `FreeFuel = true` | It never burns fuel: no gauge, the tank is closed, what it holds stays |
 | `Held = true` | The engine does not pull, and the driver is told nothing: cars on a grid before GO. `false` lets them go |
+| `NoBoost = true` | Shift does nothing: no boost, or an empty gauge. `Boosting` tells when the driver uses it |
 | `SetFuel( amount )`, `AddFuel( amount )` | Exactly that much in its tank, or that much more, up to a full one (`FuelCapacity`) |
 | `Storages[0].Locked = true`, `FuelTank.Locked = true` | Nobody can open that box, its items stay inside (`FuelTank` is null on a vehicle without a tank) |
 | `Storages[0].Resize( slots )`, `FuelTank.Resize( slots )` | Another number of slots, 1 to 36 for a box, 1 to 6 for a tank. `false`, and nothing changes, when its items do not fit |

@@ -1,6 +1,6 @@
 // PropHunt: hide as a barrel, a crate or a stack of tires while the hunters look for you, /prophunt to play. One hunter for four
-// players, blind while the others hide. A missed shot costs a hunter health, a hit gives some back. Roles change each round,
-// and who is out watches the others until then.
+// players, blind while the others hide. Shooting a real object costs a hunter health, a hit gives some back. Roles change each round,
+// and who is out watches the others until then. The hidden ones make a noise now and then, and can taunt. Each side sees its own team.
 // Bots can fill a match: hidden ones stand still and sometimes move, hunters search the props one by one and make mistakes. With them one
 // player is enough.
 // Several matches run at once, even in the same place: each has its own room (PluginRoom), that the island and the other matches
@@ -40,14 +40,16 @@ public class PropHuntConfig
 	public int Decoys { get; set; } = 110;
 	/// <summary>Times a player can change prop in a round.</summary>
 	public int Changes { get; set; } = 3;
-	/// <summary>A hidden player makes a noise this often.</summary>
+	/// <summary>A hidden player makes a noise about this often, 5 seconds at least; a taunt of their own starts the wait again.</summary>
 	public float TauntSeconds { get; set; } = 30f;
+	/// <summary>Seconds between two taunts of their own (/prophunt taunt), 1 at least.</summary>
+	public float TauntCooldown { get; set; } = 4f;
 	public string TauntSound { get; set; } = "chicken_flee";
 	/// <summary>A hidden player hears their heart when a hunter is this close, twice as fast at half of it; 0: never.</summary>
 	public float HeartMeters { get; set; } = 12f;
 	public string Gun { get; set; } = "MP5A4";
 	public string Ammo { get; set; } = "9mm Ammo";
-	/// <summary>Health a missed shot costs the hunter, and what a hit gives back.</summary>
+	/// <summary>Health a shot at a real object of the scenes costs the hunter (the ground, a wall or another hunter: nothing), and what a hit gives back.</summary>
 	public float ShotCost { get; set; } = 3f;
 	public float HitGain { get; set; } = 12f;
 	/// <summary>What people hide as, when the scenes have some: models of the game about as big as a player, whose hitboxes stay inside.</summary>
@@ -102,6 +104,8 @@ public class PropHuntPlayer
 	public float SeenUntil { get; set; }
 	/// <summary>RealTime of the last hit on someone hidden: that shot is free.</summary>
 	public float HitAt { get; set; } = -1f;
+	/// <summary>RealTime of the last shot at a real object.</summary>
+	public float WrongAt { get; set; } = -1f;
 	/// <summary>Where it was a second ago: a prop that moves is seen.</summary>
 	public Vector3 Last { get; set; }
 	/// <summary>A hidden bot: RealTime it changes place. A bot hunter: RealTime it has looked enough at Suspect.</summary>
@@ -117,7 +121,9 @@ public class PropHuntPlayer
 	public bool Out { get; set; }
 	public int Points { get; set; }
 	public int Changes { get; set; }
+	/// <summary>RealTime of the next noise they make by themselves, and from which they may taunt again.</summary>
 	public float TauntAt { get; set; }
+	public float TauntFrom { get; set; }
 	public int Outside { get; set; }
 }
 
@@ -165,6 +171,7 @@ public class PropHuntMatch
 public class PropHunt : RustPlugin
 {
 	const string Accent = "#ccff00";
+	const string HunterColor = "#ff5040";
 	const string ServerField = "Server field";
 	const string OpenField = "Open field";
 
@@ -193,9 +200,11 @@ public class PropHunt : RustPlugin
 		_config = LoadConfig<PropHuntConfig>();
 		_config.MinPlayers = Math.Max( 2, _config.MinPlayers );
 		_config.Radius = Math.Clamp( _config.Radius, 15f, 150f );
+		_config.TauntSeconds = Math.Clamp( _config.TauntSeconds, 5f, 600f );
+		_config.TauntCooldown = Math.Clamp( _config.TauntCooldown, 1f, 60f );
 		if ( _config.Props.Count == 0 ) _config.Props.Add( "barrelred" );
 		_data = LoadData<PropHuntData>();
-		AddCommand( "prophunt", OnCommand, "Prop hunt", false, "join | leave | change" );
+		AddCommand( "prophunt", OnCommand, "Prop hunt", false, "join | leave | change | taunt" );
 		AddTile( new PluginTile { Label = "Prop Hunt", Command = "/prophunt", Icon = "inventory_2", Category = "Play", Description = "Hide as an object, or hunt them" } );
 		List();
 		foreach ( var p in Players.ToList() ) GiveOld( p );
@@ -234,6 +243,7 @@ public class PropHunt : RustPlugin
 		return list;
 	}
 
+	string Short( string name ) => (name.Length > 16 ? name.Substring( 0, 16 ) : name).Replace( "|", " " );
 	string NameOf( PropHuntPlayer f ) => f.P != null ? f.P.DisplayName : f.Bot;
 	/// <summary>In the round, with a body.</summary>
 	bool Alive( PropHuntPlayer f ) => !f.Out && (f.P != null ? !f.P.IsDead : f.Body != null && f.Body.IsValid());
@@ -339,6 +349,7 @@ public class PropHunt : RustPlugin
 		if ( what == "join" ) PlayGame( p );
 		else if ( what == "leave" ) OnMatchLeave( p );
 		else if ( what == "change" ) Change( p );
+		else if ( what == "taunt" ) Taunt( p );
 		else if ( what == "vote" ) Vote( p, cmd.Arg( 1 ) );
 		else if ( what == "" || !IsAdmin( p ) ) ShowGames( p );
 		else if ( what == "here" || what == "random" )
@@ -527,7 +538,7 @@ public class PropHunt : RustPlugin
 		m.Room.SetGrass( true );
 		m.Room.NoWear = true;
 		m.Room.EndlessAmmo = true;
-		m.Hunters = m.Room.AddTeam( "Hunters", "#ff5040" );
+		m.Hunters = m.Room.AddTeam( "Hunters", HunterColor );
 		m.Hidden = m.Room.AddTeam( "Props", Accent );
 		var field = m.Room.AddZone( "field", m.Center, _config.Radius, 150f );
 		field.Wall = Accent;
@@ -537,6 +548,7 @@ public class PropHunt : RustPlugin
 		field.NoRadiation = true;
 		foreach ( var prop in m.Room.Dress( m.Center, _config.Radius * 0.95f, _config.Scenes, _config.Decoys ) )
 		{
+			SetPropHealth( prop, 1000000f );   // never broken: OnPropDamaged tells who shoots a real object
 			var model = prop.GetComponent<PluginProp>().Asset;
 			foreach ( var name in _config.Props )
 			{
@@ -550,6 +562,7 @@ public class PropHunt : RustPlugin
 		{
 			if ( !m.Room.Add( p, aside: true ) ) { Reply( p, "You cannot play now." ); continue; }   // the game keeps their things and gives them back
 			CloseMenu( p );
+			SetCompass( p, true );   // where their team is
 			m.In[p.SteamId] = new PropHuntPlayer { P = p };
 		}
 		var free = _config.MaxBots;
@@ -608,7 +621,7 @@ public class PropHunt : RustPlugin
 				SetRole( m, f );
 				f.P.Teleport( f.Hunter ? FarSpot( m ) : Spot( m ) );
 			}
-			Notify( f.P, new PluginNotice { Id = "hunt", Style = "banner", Place = "top", Title = f.Hunter ? "You are a hunter" : "Hide", Text = f.Hunter ? "Missed shots cost health" : $"The hunters come in {(int)_config.HideSeconds} seconds", Icon = f.Hunter ? "my_location" : "inventory_2", Color = Accent, Seconds = 7f, Sound = "plugin_start" } );
+			Notify( f.P, new PluginNotice { Id = "hunt", Style = "banner", Place = "top", Title = f.Hunter ? "You are a hunter" : "Hide", Text = f.Hunter ? "Shooting a real object costs health" : $"The hunters come in {(int)_config.HideSeconds} seconds", Icon = f.Hunter ? "my_location" : "inventory_2", Color = Accent, Seconds = 7f, Sound = "plugin_start" } );
 		}
 	}
 
@@ -636,13 +649,45 @@ public class PropHunt : RustPlugin
 		else m.Hidden.Add( p );
 		SetDisguise( p, f.Hunter ? "" : PathOf( RandomProp( m ) ) );
 		SetFrozen( p, f.Hunter && m.State == "hide" );
-		if ( !f.Hunter ) { SetButton( p, "change", "Change prop", "/prophunt change" ); return; }
-		RemoveButton( p, "change" );
-		if ( m.State == "hide" ) SetHud( p, "blind", new PluginHudBlock { X = 50, Y = 50, Color = Accent, Text = "They are hiding: <b>{time}</b>", Countdown = Math.Max( 1f, m.Until - RealTime.Now ), Css = "width: 6000px; height: 4000px; font-size: 34px; background-color: #050505; justify-content: center; align-items: center;" } );
+		HideKeys( p );
+		if ( !f.Hunter )
+		{
+			SetButton( p, "taunt", "Taunt", "/prophunt taunt", 4 );
+			SetButton( p, "change", "Change prop", "/prophunt change", 3 );
+			ShowKeys( f );
+			return;
+		}
+		if ( m.State == "hide" ) SetHud( p, "blind", new PluginHudBlock { X = 50, Y = 50, Blind = true, Color = Accent, Text = "They are hiding: <b>{time}</b>", Countdown = Math.Max( 1f, m.Until - RealTime.Now ), Animation = "none", Css = "width: 6000px; height: 4000px; font-size: 34px; background-color: #050505; justify-content: center; align-items: center;" } );
 		var gun = ItemDatabase.Find( _config.Gun );
 		if ( gun != null ) p.Inventory.Give( gun, 1, gun.ClipSize );
 		Give( p, _config.Ammo, 500 );
 		HoldSlot( p, 1 );
+	}
+
+	/// <summary>What a hidden player can do, on their screen as long as they hide.</summary>
+	void ShowKeys( PropHuntPlayer f )
+	{
+		SetHud( f.P, "keys", new PluginHudBlock { X = 0, Y = 50, Look = "card", Color = Accent, Rows = new List<string> { $"Taunt|{KeyOf( f.P, "taunt" )}", $"Change prop ({f.Changes} left)|{KeyOf( f.P, "change" )}" } } );
+	}
+
+	/// <summary>The key their button got, by the game's default one, and the command: a key another plugin has stays its own, and the host does not know one the
+	/// player changed.</summary>
+	string KeyOf( RustPlayer p, string what )
+	{
+		foreach ( var line in p.PluginButtons )
+		{
+			var button = PluginButton.Parse( line );
+			if ( button.Id == $"{Name}.{what}" && button.Key > 0 ) return $"<b>{"HJKN".Substring( button.Key - 1, 1 )}</b> or /prophunt {what}";
+		}
+		return $"/prophunt {what}";
+	}
+
+	void HideKeys( RustPlayer p )
+	{
+		RemoveButton( p, "taunt" );
+		RemoveButton( p, "change" );
+		RemoveHud( p, "keys" );
+		RemoveHud( p, "noise" );
 	}
 
 	// ------------------------------------------------------------------ bots
@@ -666,6 +711,10 @@ public class PropHunt : RustPlugin
 		if ( f.Body == null ) return;
 		f.Body.Home = m.Center;
 		f.Body.GoTo = f.Body.WorldPosition;
+		// its side sees it as one of theirs, and has no hit marker on it
+		if ( f.Hunter ) m.Hunters.Add( f.Body );
+		else m.Hidden.Add( f.Body );
+		f.Body.Team = "hunt";   // Add gave it the side's name: hidden bots would be shot at sight (LeadBots)
 		if ( f.Hunter ) return;
 		f.Body.Rush = true;   // it never fights
 		SetDisguise( f.Body, PathOf( RandomProp( m ) ) );
@@ -817,8 +866,22 @@ public class PropHunt : RustPlugin
 		if ( f.Hunter || f.Out || p.IsDead ) { Reply( p, "Only hidden players change." ); return; }
 		if ( f.Changes < 1 ) { Reply( p, "No change left in this round." ); return; }
 		f.Changes--;
+		ShowKeys( f );
 		SetDisguise( p, PathOf( RandomProp( m ) ) );
 		Notify( p, new PluginNotice { Id = "change", Title = "New prop", Text = $"{f.Changes} left in this round", Icon = "autorenew", Color = Accent, Seconds = 3f } );
+	}
+
+	/// <summary>A hidden player makes a noise of their own.</summary>
+	void Taunt( RustPlayer p )
+	{
+		var m = MatchOf( p );
+		if ( m == null || (m.State != "hide" && m.State != "hunt") ) { Reply( p, "Only during a round." ); return; }
+		var f = m.In[p.SteamId];
+		if ( f.Hunter || f.Out || p.IsDead ) { Reply( p, "Only hidden players taunt." ); return; }
+		if ( RealTime.Now < f.TauntFrom ) return;   // silent: the key is pressed again and again
+		f.TauntFrom = RealTime.Now + _config.TauntCooldown;
+		NextNoise( m, f );
+		Noise( m, f );
 	}
 
 	void Tick()
@@ -857,21 +920,41 @@ public class PropHunt : RustPlugin
 			f.Outside = f.Out || f.P.IsDead || (f.Hunter && m.State == "hide") || field == null || field.Contains( f.P.WorldPosition ) ? 0 : f.Outside + 1;
 			if ( f.Outside >= 3 ) { f.Outside = 0; f.P.Teleport( Spot( m ) ); }
 			if ( m.State == "hunt" && !f.Hunter && !f.Out && !f.P.IsDead ) Heart( m, f.P );
-			ShowCard( m, f.P, $"My points|<color={Accent}>{f.Points}</color>" );
+			ShowCard( m, f.P, f );
 		}
-		if ( m.State == "hunt" ) { Taunt( m ); LeadBots( m ); }
-		foreach ( var p in m.Room.Watchers ) if ( !m.In.ContainsKey( p.SteamId ) ) ShowCard( m, p, "" );
+		if ( m.State == "hunt" ) { Noises( m ); LeadBots( m ); }
+		foreach ( var p in m.Room.Watchers ) if ( !m.In.ContainsKey( p.SteamId ) ) ShowCard( m, p, null );
 	}
 
-	/// <summary>Hidden players and bots make a noise now and then.</summary>
-	void Taunt( PropHuntMatch m )
+	/// <summary>Hidden players and bots make a noise now and then, each after its own wait and at its own moment of the second: not all at once.</summary>
+	void Noises( PropHuntMatch m )
 	{
 		foreach ( var f in All( m ) )
 		{
 			if ( f.Hunter || !Alive( f ) || RealTime.Now < f.TauntAt ) continue;
-			f.TauntAt = RealTime.Now + Math.Max( 5f, _config.TauntSeconds );
-			m.Room.PlaySound( _config.TauntSound, BodyOf( f ).WorldPosition + Vector3.Up * 30f );
+			NextNoise( m, f );
+			NoiseSoon( m, f );
 		}
+	}
+
+	void NoiseSoon( PropHuntMatch m, PropHuntPlayer f ) => After( Game.Random.Float( 0f, 0.9f ), () =>
+	{
+		if ( _matches.Contains( m ) && m.State == "hunt" && All( m ).Contains( f ) && !f.Hunter && Alive( f ) ) Noise( m, f );
+	} );
+
+	void NextNoise( PropHuntMatch m, PropHuntPlayer f ) => f.TauntAt = (m.State == "hunt" ? RealTime.Now : m.Until) + _config.TauntSeconds * Game.Random.Float( 0.8f, 1.2f );
+
+	/// <summary>Heard from where they are, fainter with the distance, up to one and a half times the radius of the field.</summary>
+	void Noise( PropHuntMatch m, PropHuntPlayer f )
+	{
+		m.Room.PlaySound( _config.TauntSound, BodyOf( f ).WorldPosition + Vector3.Up * 30f, _config.Radius * 1.5f );
+		ShowNoise( m, f );
+	}
+
+	/// <summary>A hidden player sees their next noise come.</summary>
+	void ShowNoise( PropHuntMatch m, PropHuntPlayer f )
+	{
+		if ( f.P != null && m.State == "hunt" ) SetHud( f.P, "noise", new PluginHudBlock { X = 50, Y = 9, Look = "pill", Icon = "volume_up", IconSize = 20, Row = true, Color = Accent, Text = "You make a noise in <b>{time}</b>", Countdown = Math.Max( 1f, f.TauntAt - RealTime.Now ) } );
 	}
 
 	/// <summary>Between two rounds, everyone sees where those still hidden were.</summary>
@@ -886,16 +969,32 @@ public class PropHunt : RustPlugin
 			}
 	}
 
-	/// <summary>The card on the right. <paramref name="mine"/>: the row of who plays, "" for who came to watch.</summary>
-	void ShowCard( PropHuntMatch m, RustPlayer p, string mine )
+	/// <summary>The card on the right, with their own team for who plays. <paramref name="f"/>: null for who came to watch, who reads no name.</summary>
+	void ShowCard( PropHuntMatch m, RustPlayer p, PropHuntPlayer f )
 	{
 		var rows = new List<string> { $"Hunters|{Left( m, true )}", $"Hidden|{Left( m, false )}" };
-		if ( mine != "" ) rows.Add( mine );
+		if ( f != null )
+		{
+			rows.Add( $"My points|<color={Accent}>{f.Points}</color>" );
+			AddMates( m, f, rows );
+		}
 		var title = (m.State == "hide" ? "<b>Hiding</b>" : m.State == "hunt" ? $"<b>Round {m.Round} / {m.Rounds}</b>" : "<b>Next round</b>") + "  {time}";
 		var key = $"{m.Id} {m.Round} {title} {string.Join( ";", rows )}";
 		if ( _shown.ContainsKey( p.SteamId ) && _shown[p.SteamId] == key ) return;
 		_shown[p.SteamId] = key;
 		SetHud( p, "card", new PluginHudBlock { X = 100, Y = 50, Look = "card", Color = Accent, Text = title, Rows = rows, Countdown = Math.Max( 1f, m.Until - RealTime.Now ) } );
+	}
+
+	/// <summary>The others of their side, those still in the round first.</summary>
+	void AddMates( PropHuntMatch m, PropHuntPlayer me, List<string> rows )
+	{
+		var mates = new List<PropHuntPlayer>();
+		foreach ( var f in All( m ) ) if ( f != me && f.Hunter == me.Hunter && !f.Out ) mates.Add( f );
+		foreach ( var f in All( m ) ) if ( f != me && f.Hunter == me.Hunter && f.Out ) mates.Add( f );
+		if ( mates.Count > 0 ) rows.Add( "<b>My team</b>|" );
+		for ( var i = 0; i < mates.Count && i < 8; i++ )
+			rows.Add( $"<color={(mates[i].Out ? "#8a8a8a" : me.Hunter ? HunterColor : Accent)}>{Short( NameOf( mates[i] ) )}</color>|{(!mates[i].Out ? "" : me.Hunter ? "out" : "found")}" );
+		if ( mates.Count > 8 ) rows.Add( $"+{mates.Count - 8}|" );
 	}
 
 	/// <summary>Every second, for the hidden player alone.</summary>
@@ -918,6 +1017,7 @@ public class PropHunt : RustPlugin
 		{
 			if ( f.Hunter && !f.Out ) { SetFrozen( f.P, false ); RemoveHud( f.P, "blind" ); if ( !f.P.IsDead ) f.P.Teleport( Spot( m ) ); }
 			Notify( f.P, new PluginNotice { Id = "hunt", Style = "banner", Place = "top", Title = "The hunt is on", Icon = "my_location", Color = Accent, Seconds = 4f, Sound = "plugin_whistle" } );
+			if ( !f.Hunter && Alive( f ) ) ShowNoise( m, f );
 		}
 	}
 
@@ -945,6 +1045,7 @@ public class PropHunt : RustPlugin
 		{
 			if ( !f.Hunter && !f.Out ) f.Points += 2;
 			RemoveHud( f.P, "blind" );
+			HideKeys( f.P );
 			ClearArrows( f.P );
 			Notify( f.P, new PluginNotice { Id = "hunt", Style = "banner", Place = "top", Title = found ? "The hunters found everyone" : "The props win the round", Text = found ? "" : "+2 points for everyone still hidden", Icon = found ? "my_location" : "inventory_2", Color = Accent, Seconds = 6f, Sound = f.Hunter == found ? "plugin_win" : "plugin_lose" } );
 		}
@@ -984,7 +1085,8 @@ public class PropHunt : RustPlugin
 		_shown.Remove( p.SteamId );
 		SetDisguise( p, "" );
 		SetFrozen( p, false );
-		RemoveButton( p, "change" );
+		SetCompass( p, null );
+		HideKeys( p );
 		RemoveHud( p, "card" );
 		RemoveHud( p, "blind" );
 		CloseNotice( p, "hunt" );
@@ -1049,13 +1151,15 @@ public class PropHunt : RustPlugin
 		return Hits( FighterOf( m, info.Attacker ), v );
 	}
 
-	/// <summary>A missed shot is paid a moment later, once it is known that it hit no one.</summary>
-	public override void OnAttack( RustPlayer player, ItemDefinition item )
+	/// <summary>A shot at a real object is paid, once for all its pellets, and a moment later: once it is known that none of them hit someone.</summary>
+	public override void OnPropDamaged( GameObject prop, RustPlayer player, RustLegacy.DamageInfo info )
 	{
 		var m = MatchOf( player );
 		if ( m == null || m.State != "hunt" || !m.In[player.SteamId].Hunter ) return;
 		var f = m.In[player.SteamId];
 		var shot = RealTime.Now;
+		if ( shot - f.WrongAt < 0.05f ) return;
+		f.WrongAt = shot;
 		After( 0.1f, () => { if ( MatchOf( player ) == m && m.State == "hunt" && !player.IsDead && f.HitAt < shot - 0.05f ) player.TakeDamage( new RustLegacy.DamageInfo( _config.ShotCost, RustLegacy.DamageType.Generic ) ); } );
 	}
 
@@ -1066,6 +1170,7 @@ public class PropHunt : RustPlugin
 		if ( m == null || m.In[player.SteamId].Out ) return;
 		SetFrozen( player, false );
 		RemoveHud( player, "blind" );
+		HideKeys( player );
 		m.Room.Watch( player );
 		Fell( m, m.In[player.SteamId], info );
 	}

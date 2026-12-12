@@ -1611,6 +1611,8 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `RunCommand( player, "/shop" )` | Run a plugin's command as this player, with their rights. `false` when no running plugin has it |
 | `Tiles( player )` | The tiles this player sees, from every plugin (Stations lists them) |
 | `SetFly( player, on )` | Fly like an admin (it stops at death). `player.IsFlying` tells the state |
+| `SetPractice( player, on )` | A shooting range: the player's bullets go through people, bots and animals without touching them and only hit things (`SetPropHealth`, `OnPropDamaged`), with a hit marker. Their guns never empty and show ∞, and whoever stands between them and the targets is not drawn on their screen. Over when the plugins restart |
+| `SetSanta( player, on )` | Father Christmas's suit over what the player wears, seen by everyone. `Holidays` tells whether it is the season on this server (`rl_snow` 2 from 15 December to 6 January, or 1). Over when the plugins restart |
 | `SetFrozen( player, on )` | Freeze a player: they cannot walk or jump, they can still look, shoot and talk (jail, AFK check, an admin's freeze). `player.IsFrozen` tells the state. Released when the plugins restart |
 | `SetGhost( player, on )` | A pale, see-through body that nothing hurts and bots ignore: the wait before a fight. What they hold is up to you. Over when they change room and when the plugins restart |
 | `HoldSlot( player, 1 )` | They take slot 1 to 6 of their belt in hand: a kit given with the gun already out. 0: hands empty |
@@ -3098,6 +3100,7 @@ if ( BallVelocity( ball ).Length < 0.5f ) Broadcast( "The ball stopped" );
 | --- | --- |
 | `Text`, `Note` | The name, and a smaller line under it |
 | `Icon`, `Color` | Its icon, and the color of the icon and of the line under the plate |
+| `IconSize` | Height of the icon next to the letters: `1` (default) as tall as they are, up to `4` |
 | `Style` | `plate` (default), or `text`: outlined letters in that color, without a plate |
 | `Place` | `above` (default): just over the model, turned to each player. `front`: fixed on its front; `Yaw` turns it to another side |
 | `Raise`, `Right`, `Forward` | Meters higher, to its right and out from its front; negative for the other way |
@@ -3399,6 +3402,7 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/plugins/outpost/podium.vmdl` | 3.0 × 7.4 × 5.0 m |
 | `models/plugins/outpost/portal.vmdl` | 2.1 × 5.8 × 6.1 m |
 | `models/plugins/outpost/portal_glow.vmdl` | 0.0 × 4.0 × 4.2 m |
+| `models/plugins/outpost/shelf.vmdl` | 0.8 × 1.0 × 0.6 m |
 | `models/plugins/outpost/target.vmdl` | 0.1 × 1.6 × 7.3 m |
 
 #### Deployables

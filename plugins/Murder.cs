@@ -135,6 +135,7 @@ public class Murder : RustPlugin
 	const string Gold = "#ffd200";
 	const string KnifeId = "murder_hatchet";
 	const string GunId = "murder_revolver";
+	const float LookSeconds = 8f;   // nobody can be hurt yet
 	const float Meter = 39.37f;
 
 	public override string Description => "One of you is the murderer, one of you has the only gun, and nobody knows who. /murder";
@@ -559,7 +560,7 @@ public class Murder : RustPlugin
 	{
 		m.Round++;
 		m.State = "look";
-		m.Until = RealTime.Now + 8f;
+		m.Until = RealTime.Now + LookSeconds;
 		m.Warned = false;
 		m.Smokes = false;
 		m.KnifeAt = 0f;
@@ -596,10 +597,18 @@ public class Murder : RustPlugin
 				Dress( m, f );
 				f.P.Teleport( Spot( m ) );
 			}
+			Holster( f.P, LookSeconds );
 			Notify( f.P, new PluginNotice { Id = "murder", Style = "banner", Place = "top", Title = f.Murderer ? "You are the murderer" : f.Gun ? "You have the only gun" : "You are innocent",
 				Text = f.Murderer ? "Kill everyone, unseen. The hatchet is in your belt" : f.Gun ? "It is in your belt. Shoot the murderer, nobody else" : $"Trust nobody. {_config.CluesForGun} clues make a gun", Icon = f.Murderer ? "skull" : f.Gun ? "my_location" : "shield", Color = f.Murderer ? Accent : f.Gun ? Gold : Green, Seconds = 8f, Sound = "plugin_start" } );
 		}
 		for ( var i = 0; i < All( m ).Count + 4; i++ ) AddClue( m );
+	}
+
+	/// <summary>The hatchet and the gun stay in the belt while they cannot kill: one taken out would only tell.</summary>
+	void Holster( RustPlayer p, float seconds )
+	{
+		SetItemCooldown( p, KnifeId, seconds );
+		SetItemCooldown( p, GunId, seconds );
 	}
 
 	/// <summary>The player who was it the least. Alone with bots: the player, then a bot, then the player...</summary>
@@ -719,6 +728,7 @@ public class Murder : RustPlugin
 			else
 			{
 				m.State = "round";
+				foreach ( var f in m.In.Values ) Holster( f.P, 0f );
 				m.Until = RealTime.Now + Math.Max( 1f, _config.RoundMinutes ) * 60f;
 				m.KillAt = RealTime.Now;
 				m.ClueAt = RealTime.Now + _config.ClueSeconds;
@@ -1042,7 +1052,7 @@ public class Murder : RustPlugin
 		if ( f.Drawn && f.Murderer ) kit[KnifeId] = 1;
 		else if ( f.Drawn )
 		{
-			kit["Revolver"] = 1;   // a bot shoots as the game's own item whatever its kit says: about four hits kill
+			kit["Revolver"] = 1;   // a bot shoots as the game's own item whatever its kit says: Mortal makes one hit enough
 			kit["9mm Ammo"] = 60;
 		}
 		return kit;
@@ -1173,7 +1183,10 @@ public class Murder : RustPlugin
 		var m = MatchOf( bot );
 		if ( m == null ) return null;
 		var by = Who( m, info.Attacker );
-		return m.State == "round" && by != null && Aims( by, Who( m, bot ) );
+		if ( m.State != "round" || by == null || !Aims( by, Who( m, bot ) ) ) return false;
+		if ( !Grazes( info ) ) return true;
+		bot.TakeDamage( Mortal( info ) );
+		return false;
 	}
 
 	public override void OnBotKilled( HostileBot bot, RustPlayer killer, RustLegacy.DamageInfo info )
@@ -1222,7 +1235,18 @@ public class Murder : RustPlugin
 		if ( m.State != "round" || m.In[victim.SteamId].Out ) return false;
 		if ( info.Attacker == null ) return null;
 		var by = Who( m, info.Attacker );
-		return by != null && Aims( by, m.In[victim.SteamId] );
+		if ( by == null || !Aims( by, m.In[victim.SteamId] ) ) return false;
+		if ( !Grazes( info ) ) return true;
+		victim.TakeDamage( Mortal( info ) );
+		return false;
+	}
+
+	/// <summary>One bullet kills anyone, the murderer too, whoever shoots: a lighter one comes again as a deadly one.</summary>
+	bool Grazes( RustLegacy.DamageInfo info ) => info.Type == RustLegacy.DamageType.Bullet && info.Amount < 1000f;
+	RustLegacy.DamageInfo Mortal( RustLegacy.DamageInfo info )
+	{
+		info.Amount = 1000f;
+		return info;
 	}
 
 	// ------------------------------------------------------------------ hooks

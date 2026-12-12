@@ -635,9 +635,9 @@ play and given back at the end, when you leave, when you disconnect and after a 
 
 - `/murder`: the [Games window](#the-games-window), to create a match or join one that waits, where you pick or vote for the place, the rounds and the bots. Several run at once, each in its own [room](#rooms). `/murder join`, `/murder leave`.
 - Everyone gets a made-up name and the clothes of its color for the round. The real names come back when it ends.
-- Each player is told their role alone, and reads it again with plugin key 4 (**N**) or `/murder role`. Nobody can be hurt for the first 8 seconds.
+- Each player is told their role alone, and reads it again with plugin key 4 (**N**) or `/murder role`. Nobody can be hurt for the first 8 seconds, and the hatchet and the gun stay in the belt until then.
 - The murderer has a hatchet that kills in one blow. Plugin key 3 (**K**) throws it: they pick it up, or it comes back after 15 seconds.
-- One innocent has a revolver: one bullet kills, then it reloads. It falls when they die, and the murderer cannot take it.
+- One innocent has a revolver: one bullet kills anyone, the murderer too, then it reloads. A bot's bullet does the same. It falls when they die, and the murderer cannot take it.
 - Clues float around the place and keep coming. E takes them, and 5 of them make a gun.
 - Who shoots an innocent drops the gun, and is slow and nearly blind for 25 seconds.
 - After 90 seconds without a kill, the murderer leaves black smoke behind them until the next one.
@@ -1603,6 +1603,7 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `SetLook( player, yaw, pitch )` | Turn a player's view to an angle in degrees; `pitch` is positive downwards, 0 by default |
 | `IsAdmin( player )` | The host of a lobby, or an admin of the dedicated server (`admin` claim in `users.json`, or made admin from Admin > Players). Commands with `adminOnly` use it. The server owner can also reserve a whole plugin for admins (`rl_plugins_admin_only`, section 1) |
 | `SetButton( player, "id", "label", "/command", key )`, `RemoveButton( player, "id" )` | A button in the player's inventory screen that runs a chat command. `key` 1 to 4 also binds it to **Server plugin key N** (0: no key; a key another plugin already took stays theirs). Same `id` again: the button is updated (its label can show a state, "Fly: ON") |
+| `SetPauseButton( player, "id", "label", "/command" )`, `RemovePauseButton( player, "id" )` | A button at the top of the player's pause menu (Esc), over **resume**: a click closes the menu and runs the command. Three at most are shown. `SetPauseButton( player, "lobby", "Back to lobby", "/games leave" )` |
 | `ShowMenu( player, menu )`, `CloseMenu( player )` | A window with buttons, see below |
 | `Theme = "legacy"`, `AddTheme( theme )` | The look of all your plugin shows, and a look of your own: see **Themes** |
 | `AddTile( tile )` | A tile in everyone's plugin menu (P), see **The plugin menu, the map and the players** |
@@ -1615,6 +1616,7 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `SetSanta( player, on )` | Father Christmas's suit over what the player wears, seen by everyone. `Holidays` tells whether it is the season on this server (`rl_snow` 2 from 15 December to 6 January, or 1). Over when the plugins restart |
 | `SetFrozen( player, on )` | Freeze a player: they cannot walk or jump, they can still look, shoot and talk (jail, AFK check, an admin's freeze). `player.IsFrozen` tells the state. Released when the plugins restart |
 | `SetGhost( player, on )` | A pale, see-through body that nothing hurts and bots ignore: the wait before a fight. What they hold is up to you. Over when they change room and when the plugins restart |
+| `SetItemCooldown( player, "M4", 8f )` | This item stays in their belt for 8 seconds (600 at most): put away if it is in hand, it cannot be taken out, and its icon shows the wait. 0: ready at once |
 | `HoldSlot( player, 1 )` | They take slot 1 to 6 of their belt in hand: a kit given with the gun already out. 0: hands empty |
 | `ChangeHeld( player, "legendary_golden_m4" )` | What they hold becomes this custom item, or plain again with its base's name (`"M4"`): its wear, rounds, uses and accessories stay. `false` if it is not made from what they hold: a skin, an upgrade |
 | `SetSkins( player, new List<string> { "legendary_golden_m4" } )` | Only the look: every M4 they hold is drawn as this custom item, for them and for everyone, even in another plugin's mini-game. The item stays a plain M4 (name, numbers, `CountItem`, belt icon), and a custom item keeps its own look. One look per game item; the list replaces the last one, `null` takes them all off. Forgotten when they leave or the plugins restart: give it again in `OnLoaded` and `OnPlayerConnected` |
@@ -1937,7 +1939,7 @@ match. Your plugin has nothing to do, but to let `OnMatchLeave` take a player ou
 | `MatchIn( game, player )` | The match they are in or wait for, `null`: none. Once it is over or they left it |
 | `void OnMatchOver( string game, string id, Dictionary<string, int> scores )` | Hook. A match ended: what its plugin gave to `MatchOver`. Its players are still in it: note the scores, move nobody from here |
 
-`RunCommand( player, "/games leave arena" )` takes someone out of a match, as the Leave button does.
+`RunCommand( player, "/games leave arena" )` takes someone out of a match, as the Leave button does; `"/games leave"` out of everything they play, wait for or watch.
 
 ### Translate your plugin
 
@@ -3402,7 +3404,7 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/plugins/outpost/podium.vmdl` | 3.0 × 7.4 × 5.0 m |
 | `models/plugins/outpost/portal.vmdl` | 2.1 × 5.8 × 6.1 m |
 | `models/plugins/outpost/portal_glow.vmdl` | 0.0 × 4.0 × 4.2 m |
-| `models/plugins/outpost/shelf.vmdl` | 0.8 × 1.0 × 0.6 m |
+| `models/plugins/outpost/shelf.vmdl` | 0.8 × 1.2 × 1.7 m |
 | `models/plugins/outpost/target.vmdl` | 0.1 × 1.6 × 7.3 m |
 
 #### Deployables

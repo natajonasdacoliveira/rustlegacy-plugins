@@ -1079,6 +1079,28 @@ rules of the API: `NoDamage`, `NoBuild`, `NoMobs`.
 | `/safezone add <meters> [name]` | admins | A safe zone where they stand |
 | `/safezone remove` | admins | Remove the one they stand in |
 
+### OfflineRaid
+
+[OfflineRaid.cs](https://rustlegacy.io/plugins/OfflineRaid.cs): no raid while nobody is home. Once the owners of a base have all been
+gone for 15 minutes, its walls, its doors and everything placed on it take no damage. Storage boxes and Wood Shelters are safe anywhere;
+a barricade, a gateway or a bag alone on the ground is not. The owners are who built the base and the guests of their doors, with their
+team and their clan ([Clans](#clans)): one of them online, and the base can be raided.
+
+Leaving does not stop a raid: a base hit by an explosive, or that lost a piece, stays open until 15 minutes after the last hit. The
+raider gets a short message, and a charge that would do nothing stays in their inventory. The times are kept through a restart of the
+server. The bases of the AI survivors are never protected.
+
+Settings, in `plugins/config/OfflineRaid.json`:
+
+- `OfflineMinutes`: minutes after the last owner left before the base is protected (15).
+- `FightMinutes`: minutes a base stays open after the last hit of a raid (15).
+- `DamagePercent`: the part of the damage a protected base still takes, from 0 (none, by default) to 100.
+- `RaidHoursOn`, `RaidFromHour`, `RaidToHour` (UTC): no base is protected during these hours. Off by default.
+
+| Command | Who | Does |
+| --- | --- | --- |
+| `/offline` | everyone | Is the base you look at protected? Its owners and the admins also see why not |
+
 ### Clans
 
 [Clans.cs](https://rustlegacy.io/plugins/Clans.cs): a name, a colored tag in the chat and up to 10 members, online or not.
@@ -1104,28 +1126,6 @@ Other plugins ask `CallPlugin( "Clans", "same", idA, idB )` (`"yes"` or `"no"`) 
 (the tag, or `""`).
 
 | Command | Who | Does |
-### OfflineRaid
-
-[OfflineRaid.cs](https://rustlegacy.io/plugins/OfflineRaid.cs): no raid while nobody is home. Once the owners of a base have all been
-gone for 15 minutes, its walls, its doors and everything placed on it take no damage. Storage boxes and Wood Shelters are safe anywhere;
-a barricade, a gateway or a bag alone on the ground is not. The owners are who built the base and the guests of their doors, with their
-team and their clan ([Clans](#clans)): one of them online, and the base can be raided.
-
-Leaving does not stop a raid: a base hit by an explosive, or that lost a piece, stays open until 15 minutes after the last hit. The
-raider gets a short message, and a charge that would do nothing stays in their inventory. The times are kept through a restart of the
-server. The bases of the AI survivors are never protected.
-
-Settings, in `plugins/config/OfflineRaid.json`:
-
-- `OfflineMinutes`: minutes after the last owner left before the base is protected (15).
-- `FightMinutes`: minutes a base stays open after the last hit of a raid (15).
-- `DamagePercent`: the part of the damage a protected base still takes, from 0 (none, by default) to 100.
-- `RaidHoursOn`, `RaidFromHour`, `RaidToHour` (UTC): no base is protected during these hours. Off by default.
-
-| Command | Who | Does |
-| --- | --- | --- |
-| `/offline` | everyone | Is the base you look at protected? Its owners and the admins also see why not |
-
 | --- | --- | --- |
 | `/clan` | everyone | Create a clan, answer an invitation, or manage yours |
 | `/clan top` | everyone | The clans with the most kills |

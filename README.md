@@ -328,6 +328,13 @@ The MP5, M4, grenades and C4 unlock hours after the wipe, with a countdown for e
 Places where nobody fights, builds or meets animals. Whoever attacks a player is hostile for a minute and safe nowhere.<br>
 <code>/safezone</code> <code>/safezone add 30 Market</code>
 </td>
+<td valign="top">
+<a href="plugins/OfflineRaid.cs"><img src=".github/assets/screenshots/OfflineRaid.jpg" alt="OfflineRaid"></a>
+
+### 🛡️ [OfflineRaid](plugins/OfflineRaid.cs)
+Bases take no damage once their owners have all been gone for 15 minutes. Leaving in the middle of a raid does not stop it.<br>
+<code>/offline</code>
+</td>
 </tr>
 </table>
 
@@ -337,13 +344,6 @@ Places where nobody fights, builds or meets animals. Whoever attacks a player is
 <tr>
 <td width="50%" valign="top">
 <a href="plugins/Clans.cs"><img src=".github/assets/screenshots/Clans.jpg" alt="Clans"></a>
-<td valign="top">
-<a href="plugins/OfflineRaid.cs"><img src=".github/assets/screenshots/OfflineRaid.jpg" alt="OfflineRaid"></a>
-
-### 🛡️ [OfflineRaid](plugins/OfflineRaid.cs)
-Bases take no damage once their owners have all been gone for 15 minutes. Leaving in the middle of a raid does not stop it.<br>
-<code>/offline</code>
-</td>
 
 ### 🛡️ [Clans](plugins/Clans.cs)
 Create a clan with its own tag and color, shared doors and no friendly fire. Gather and fight to level it up, choose allies, declare war.<br>

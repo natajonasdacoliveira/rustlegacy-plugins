@@ -178,7 +178,7 @@ public class HordeKind
 	public float Speed { get; set; } = 1f;
 	public float Scale { get; set; } = 1f;
 	public string Tint { get; set; } = "";
-	/// <summary>Of the flesh it throws at who it sees and cannot reach.</summary>
+	/// <summary>Of the flesh it throws at who it cannot reach, through walls.</summary>
 	public float Throws { get; set; } = 5f;
 	/// <summary>Throws at anybody in range.</summary>
 	public bool Spits { get; set; }
@@ -314,7 +314,6 @@ public class Horde : RustPlugin
 	/// <summary>Seconds beside somebody to get them up.</summary>
 	const float ReviveTakes = 3f;
 	/// <summary>Meters from the middle of a panel to its face.</summary>
-	const float PanelDepth = 0.45f;
 	const string Panel = "models/legacy/barricade_fence_deployable/barricade_fence_deployable.vmdl";
 	const string Beam = "models/plugins/archipelago_beam.vmdl";
 	const string LampOff = "models/plugins/outpost/lamp.vmdl";
@@ -378,7 +377,9 @@ public class Horde : RustPlugin
 	/// <summary>The boss of a round, "": none.</summary>
 	public string BossOf( int round ) => round % 10 == 0 ? Titan : round % 5 == 0 ? Bear : "";
 
-	public float BossHealth( int round, int fighters ) => (350f + 170f * Math.Max( 1, fighters )) * Toughness( round );
+	/// <summary>The bear comes when everybody still has a small gun: less for it, and most of it from their number.</summary>
+	public float BossHealth( int round, int fighters ) =>
+		(BossOf( round ) == Bear ? 120f + 150f * Math.Max( 1, fighters ) : 350f + 170f * Math.Max( 1, fighters )) * Toughness( round );
 
 	/// <summary>The sort of the i-th zombie of a round; screamers come apart (Screamers).</summary>
 	public string KindOf( int round, int i )
@@ -854,9 +855,11 @@ public class Horde : RustPlugin
 			var free = m.Room.FreeSpot( m.Center + Toward( i * 90f + 45f, Reach( 0 ) * 0.6f ), 5f );
 			if ( free == null || !Fits( m, free.Value, 0, 3f ) ) continue;
 			m.Taken.Add( free.Value );
-			var barrel = m.Room.SpawnProp( "models/legacy/barrelred/barrelred.vmdl", free.Value, i * 70f, true );
-			SetPropFire( barrel, 0.7f );
-			SetLight( barrel, "#ff8a30", 10f, 2f );
+			m.Room.SpawnProp( "models/legacy/barrelred/barrelred.vmdl", free.Value, i * 70f, true );
+			// out of its top: a fire starts at the foot of what burns
+			var fire = m.Room.SpawnProp( "", free.Value + Up( 1.25f ), 0f, false );
+			SetPropFire( fire, 0.4f, false, 0.15f );
+			SetLight( fire, "#ff8a30", 10f, 2f );
 		}
 	}
 
@@ -864,17 +867,12 @@ public class Horde : RustPlugin
 	void Hang( HordeMatch m, HordeWall wall, HordeSpot spot )
 	{
 		var item = wall.Items[0];
-		var face = spot.At;
-		if ( !spot.Wall )
-		{
-			m.Room.SpawnProp( Panel, spot.At, spot.Yaw, true );
-			face = spot.At + Toward( spot.Yaw, PanelDepth );
-		}
+		if ( !spot.Wall ) m.Room.SpawnProp( Panel, spot.At, spot.Yaw - 90f, true );   // its planks are on its left side
 		var chalk = ItemImage( item, true );
 		var gun = wall.AmmoPrice > 0;
-		if ( chalk.EndsWith( "_white.png" ) ) m.Room.SpawnPoster( new PluginPoster { Image = chalk, Width = gun ? 1.7f : 0.8f, Opacity = 0.85f }, face + Up( 1.5f ), Toward( spot.Yaw, 1f ) );
+		if ( chalk.EndsWith( "_white.png" ) ) m.Room.SpawnPoster( new PluginPoster { Image = chalk, Width = gun ? 1.7f : 0.45f, Opacity = 0.85f }, spot.At + Up( gun ? 1.5f : 1.6f ), Toward( spot.Yaw, 1f ) );
 		// the prop itself at the height of the gun: that is where its light comes from
-		var prop = m.Room.SpawnProp( "", face + Toward( spot.Yaw, 0.3f ) + Up( 1.45f ), spot.Yaw, false );
+		var prop = m.Room.SpawnProp( "", spot.At + Toward( spot.Yaw, 0.3f ) + Up( 1.45f ), spot.Yaw, false );
 		SetPropItem( prop, new PluginFloat { Item = item, Style = "still", Size = gun ? 115f : 40f, Raise = -1.09f + (gun ? 0.05f : 0f) } );
 		SetPropSign( prop, new PluginSign { Text = NameOf( wall ), Note = wall.AmmoPrice > 0 ? $"{wall.Price:#,0}, ammo {wall.AmmoPrice:#,0}" : $"{wall.Price:#,0}", Color = "#ffe9c0", Place = "front", Style = "text", Size = 13f, Raise = -0.5f, Meters = 18f } );
 		SetPropUse( prop, $"Buy {NameOf( wall )}" );

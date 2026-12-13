@@ -597,7 +597,7 @@ and after a crash.
 - The mystery box gives a random weapon for 950 points, and moves after a few draws.
 - The field starts small. Each lamp you pay for pushes the fog back and opens more of it, with better things on its walls.
 - The zombies climb out of the ground: runners (round 3), runts (4), spitters (5), brutes and screamers (6), bombers (7).
-  They do not think much, but they throw flesh at who they cannot reach. A giant bear or a titan every 5 rounds. 25 alive at once at most, and the last ones are outlined through walls.
+  They do not think much, but they throw flesh at who they cannot reach, through walls too. A giant bear or a titan every 5 rounds. 25 alive at once at most, and the last ones are outlined through walls.
 - A dead zombie may leave a bonus, to walk through: ammo, instant kills, double points, a nuke or first aid, for the whole team.
 - Who falls is down for 30 seconds: 3 seconds beside them with E get them up, and a bot does it too. Otherwise they are back for the next round, with the pistol. Everyone down: it is over.
 - Bots help you, up to the number the creator picks (`Bots`, `MaxBots`), with better guns as the rounds go.
@@ -2895,7 +2895,7 @@ var animal = SpawnMob( "Alpha Wolf", position );
 | `Aggressive` | `"yes"` hunts players, `"no"` flees, empty: as its base |
 | `Relentless` | 🆕 `true`: it is always after the nearest player of its room, however far, and never gives up or flees (Horde's zombies). Held back for 6 s, it digs itself in and comes out nearer, where there is a way to them, never within 8 m. `false` by default |
 | `Rises` | 🆕 It comes out of the ground where it appears, in a spray of earth: about 2 s, and it can be shot meanwhile |
-| `ThrowDamage`, `ThrowRange` | 🆕 Over 0: the damage of the lump of flesh it throws at a player it sees but cannot get to (up on a rock, behind an obstacle), from `ThrowRange` meters at most (25). It flies slowly enough to be dodged |
+| `ThrowDamage`, `ThrowRange` | 🆕 Over 0: the damage of the lump of flesh it throws at a player it cannot get to (up on a rock, locked in a room), from `ThrowRange` meters at most (25). That one goes through walls, and is slow enough to be dodged |
 | `Spits` | 🆕 With `ThrowDamage`: it throws at any player in range, with a pause of a few seconds between two throws |
 | `BlastDamage`, `BlastRadius` | 🆕 Over 0: it blows up when it reaches someone and when it dies. The damage in the middle, less further out, up to `BlastRadius` meters (4). Players, bots, mobs and vehicles only, never what players built |
 | `Tint` | A colour on its skin, `"#rrggbb"` |
@@ -3253,7 +3253,7 @@ These work on the props of `SpawnProp` that your own plugin placed:
 | `SetPropHealth( prop, 200 )`, `PropHealth( prop )` | Let bullets, blows and explosions damage a solid prop (`OnPropDamaged`); at 0 it goes away. 0 makes it unbreakable again |
 | `SetPropFor( prop, player )` | 🆕 There for one player only: the others do not see its model, walk and shoot through it. `null`: for everyone again |
 | `MoveProp( prop, position, yaw, seconds, spin, pitch, roll )` | Move it smoothly for everyone: a gate, a lift, a falling meteor. `spin` (optional): it tumbles by that many degrees a second on the way. `pitch` and `roll` (optional): how it is tilted once there, as for `SpawnProp`; give them again to a tilted prop, or it lies flat |
-| `SetPropFire( prop, meters, clings )` | Set it on fire for everyone: flames that wide (0.3 to 20), smoke, sparks and their sound, and a trail behind it while it moves. 0 puts it out. It burns nobody: that is up to your plugin. Add `SetLight` for its glow. `clings` (optional, `true`), for a solid prop on the ground: small fires all over it and on the ground around, embers and burnt ground |
+| `SetPropFire( prop, meters, clings, volume )` | Set it on fire for everyone: flames that wide (0.3 to 20), smoke, sparks and their sound, and a trail behind it while it moves. 0 puts it out. It burns nobody: that is up to your plugin. Add `SetLight` for its glow. `clings` (optional, `true`), for a solid prop on the ground: small fires all over it and on the ground around, embers and burnt ground. `volume` (optional, 0 to 1): how loud it is |
 | `SetPropSmoke( prop, meters )` | Real volumetric smoke that hangs around it, that wide (2 to 60): the sun and its `SetLight` shine through. 0: it clears in ten seconds |
 | `SetPropSound( prop, "plugin_machine_loop", meters )` | A sound that follows it and repeats, heard up to `meters` away (5 to 4,000); `""` stops it |
 | `AttachProp( prop, player, "back", offset )` | Hang it on a player for everyone to see: `"back"`, `"head"` or `"hand"`, with an `offset` in centimeters (forward, left, up). `null` in place of the player drops it where it is: do it in `OnPlayerDeath` |

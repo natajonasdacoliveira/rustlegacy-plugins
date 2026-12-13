@@ -2731,7 +2731,11 @@ var animal = SpawnMob( "Alpha Wolf", position );
 | `Health`, `Damage` | 0: the base's |
 | `Speed`, `Scale` | Multipliers, 1 = the base's |
 | `Aggressive` | `"yes"` hunts players, `"no"` flees, empty: as its base |
-| `Relentless` | 🆕 `true`: it is always after the nearest player of its room, however far, and never gives up or flees (Horde's zombies). `false` by default |
+| `Relentless` | 🆕 `true`: it is always after the nearest player of its room, however far, and never gives up or flees (Horde's zombies). Held back for 6 s, it digs itself in and comes out nearer, where there is a way to them, never within 8 m. `false` by default |
+| `Rises` | 🆕 It comes out of the ground where it appears, in a spray of earth: about 2 s, and it can be shot meanwhile |
+| `ThrowDamage`, `ThrowRange` | 🆕 Over 0: the damage of the lump of flesh it throws at a player it sees but cannot get to (up on a rock, behind an obstacle), from `ThrowRange` meters at most (25). It flies slowly enough to be dodged |
+| `Spits` | 🆕 With `ThrowDamage`: it throws at any player in range, with a pause of a few seconds between two throws |
+| `BlastDamage`, `BlastRadius` | 🆕 Over 0: it blows up when it reaches someone and when it dies. The damage in the middle, less further out, up to `BlastRadius` meters (4). Players, bots, mobs and vehicles only, never what players built |
 | `Tint` | A colour on its skin, `"#rrggbb"` |
 | `Loot` | What butchering it gives (`PluginMobLoot`: `Item`, `Min`, `Max`); empty: the base's |
 

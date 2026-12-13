@@ -2881,7 +2881,7 @@ shotgun's shell) keep their texture.
 `DefineMob` makes a mob out of a game species, and `SpawnMob` places it (or a game species: `SpawnMob( "Wolf", at )`):
 
 ```csharp
-var alpha = new PluginMob { Name = "Alpha Wolf", Base = "Wolf", Health = 500, Damage = 35, Scale = 1.5f, Aggressive = "yes", Tint = "#5a5a5a" };
+var alpha = new PluginMob { Name = "Alpha Wolf", Base = "Wolf", Health = 500, Damage = 35, Scale = 1.5f, Aggressive = "yes", Tint = "#141416" };
 alpha.Loot.Add( new PluginMobLoot { Item = "Leather", Min = 15, Max = 20 } );
 DefineMob( alpha );
 var animal = SpawnMob( "Alpha Wolf", position );

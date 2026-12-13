@@ -13,7 +13,7 @@ public class AlphaWolfConfig
 	public float Health { get; set; } = 500f;
 	public float Damage { get; set; } = 35f;
 	public float Scale { get; set; } = 1.5f;
-	public string Tint { get; set; } = "#5a5a5a";
+	public string Tint { get; set; } = "#141416";
 	/// <summary>Chance that its death calls a supply drop, 0 to 1.</summary>
 	public float AirdropChance { get; set; } = 0.25f;
 }

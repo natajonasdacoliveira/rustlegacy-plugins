@@ -627,29 +627,40 @@ and the `Scenes` (written as for [`room.Dress`](#rooms)).
 
 ### RaidTraining
 
-🆕 [RaidTraining.cs](https://rustlegacy.io/plugins/RaidTraining.cs): learn to raid, against the clock. A ready-made metal base stands in
-front of you, you get explosives, and the clock runs until you take the loot in its last room. Your own inventory, health and position
-are put aside while you play and given back at the end, when you leave, when you disconnect and after a crash.
+🆕 [RaidTraining.cs](https://rustlegacy.io/plugins/RaidTraining.cs): learn to raid, in eight short raids. A furnished base stands in front of
+you: get in, take the loot, bring it back to the start. Your own inventory, health and position are put aside while you play and given back at
+the end, when you leave, when you disconnect and after a crash.
 
-- `/raidtraining`: the [Games window](#the-games-window), to create a raid or join one that waits. Several run at once, each in its own [room](#rooms). `/raidtraining join`, `/raidtraining leave`, `/raidtraining retry`, `/raidtraining top`.
-- Three bases: small (2x1), medium (2x2) and large (3x3). A base always comes back at the same place, so that the times compare.
-- Alone or with others, up to 6. Raiders cannot hurt each other.
-- 20 seconds to look at the base (6 alone), then everyone gets 20 C4 and 20 F1 grenades, and the clock starts.
-- The first to press E on the crate in the loot room stops the clock. The doors are locked: the way in is yours to make.
-- Armed bots defend the base. Some wait behind it and come one by one as walls and doors fall, the others are in the rooms you blast your way into.
-  The further in and the bigger the base, the harder: Rookie, Watchman, Gunman, Enforcer, Veteran, Soldier, Warden. The loot cannot be taken while
-  one lives in its room.
+- `/raidtraining`: the [Games window](#the-games-window), to create a raid or join one that waits. Several run at once, each in its own [room](#rooms).
+  `/raidtraining join`, `/raidtraining leave`, `/raidtraining retry`, `/raidtraining next`, `/raidtraining raids`, `/raidtraining top`.
+- Each raid has one thing to teach, and the explosives for it. The walls, doors and charges are the game's own: what works here works on the island.
+
+| Raid | What it teaches | Cheapest way in |
+|---|---|---|
+| 1. Worn door | A hatchet opens a wooden door. Slow, but it costs nothing | none |
+| 2. Metal door | 2 C4 for a metal door, 4 for the metal wall beside it | 2 C4 |
+| 3. Wrong door | Metal doors, but wooden walls: walk around it first | 2 C4 |
+| 4. Three rooms | Only one room is worth it, and it changes each time: look through the windows | 4 C4 |
+| 5. The roof | Four metal doors inside, one wooden door on the roof: build a ramp | 1 C4 |
+| 6. Honeycomb | Empty rooms all around: the doors cost less than the walls | 6 C4 |
+| 7. Clan base | Two floors, always defended: every blast wakes the next room | 6 C4 |
+| 8. Online raid | Its owners repair what still stands and come back from their beds | 8 C4 |
+
+- Three stars, each on its own: the time, the sulfur (no more than the cheapest way) and the loot (every box worth its charges). The card at the
+  end puts yours beside the goal and the record. `/raidtraining raids` shows the stars of each raid.
+- Everything is counted in sulfur, by the recipes of your server: 691 for a C4, 160 for an F1 grenade with the game's own.
+- **Y** goes on to the next raid, **U** or **N** (plugin key 4) starts the same one again: a new base is up in about 5 seconds.
+- A base always comes back at the same place, so that the times compare. For each raid, two rankings kept by team: the best times and the least sulfur.
+  A private raid gives stars, but no ranking.
+- Alone or with others, up to 6. Raiders cannot hurt each other. A death costs time and puts the loot back.
+- Armed bots defend the last two raids, and the others when who creates the raid asks for it, with a ranking of its own. Some wait behind the base and
+  come one by one as walls and doors fall, the others are in the rooms you blast your way into. The loot cannot be taken while one lives in its room.
 - Against them you also get an MP5A4, leather armor and medkits. A kill takes 5 seconds off the clock and gives a medkit, a death adds 15.
-- Who creates the raid can do without defenders: the base alone, with its own best times.
-- A death costs time only: back to the start, with the explosives you had left. After 15 minutes the raid is lost.
-- "Start again" (plugin key 4, **N**) puts up a new base at once. At the end, the window has the three bases to go again, for 20 seconds.
-- For each base, two rankings kept by team: the best times, with the explosives they took, and the fewest explosives. A private raid does not count.
 
 Admins: `/raidtraining stop` ends the raid they are in or watch, else all of them.
 
-Settings in `plugins/config/RaidTraining.json`: raids and players at once, seconds before the clock, longest raid, `Explosives` each
-player gets (the best times of before no longer compare once they change), `Defenders` (`false`: never), `MaxDefenders` alive at once in a raid (10),
-the `Kit` against them, `DeathSeconds` and `KillSeconds`.
+Settings in `plugins/config/RaidTraining.json`: raids and players at once, seconds before the first raid, longest raid, `Defenders` (`false`: never in
+the first six raids), `MaxDefenders` alive at once in a raid (10), the `Kit` against them, `DeathSeconds` and `KillSeconds`.
 
 ### TTT
 

@@ -143,9 +143,9 @@ Half of you are animals, from the chicken to the bear, among real ones; the othe
 <a href="plugins/RaidTraining.cs"><img src=".github/assets/screenshots/RaidTraining.jpg" alt="RaidTraining"></a>
 
 ### 🧨 [RaidTraining](plugins/RaidTraining.cs) 🆕
-Learn to raid against the clock: a ready-made metal base, small, medium or large, C4 and grenades given, and the loot to
-reach past its armed defenders. Best times and fewest explosives for each base, alone or as a team.<br>
-<code>/raidtraining</code> <code>/raidtraining retry</code> <code>/raidtraining top</code> <code>/raidtraining leave</code>
+Learn to raid in eight short raids, from a worn door to a defended clan base: take the loot, bring it back, and earn a star each
+for the time, the sulfur and the loot. The walls, doors and charges are the game's own. Alone or as a team, with or without defenders.<br>
+<code>/raidtraining</code> <code>/raidtraining raids</code> <code>/raidtraining next</code> <code>/raidtraining retry</code> <code>/raidtraining top</code> <code>/raidtraining leave</code>
 </td>
 </tr>
 <tr>

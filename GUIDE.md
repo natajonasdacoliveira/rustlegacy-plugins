@@ -119,7 +119,7 @@ Each player can change these keys in the s&box key bindings. The chat commands b
 | **Money and rewards** | [Economy](#economy), [Casino](#casino), [Cases](#cases), [Quests](#quests), [Levels](#levels), [Bounty](#bounty), [ChatGames](#chatgames), [Kits](#kits), [Recycler](#recycler), [Outpost](#outpost) |
 | **PvP and raids** | [KillFeed](#killfeed), [Karma](#karma), [RaidBlock](#raidblock), [WipeBlock](#wipeblock), [SafeZones](#safezones), [OfflineRaid](#offlineraid) |
 | **Bases and community** | [Clans](#clans), [Home](#home), [Backpack](#backpack), [AutoDoors](#autodoors), [BaseLights](#baselights), [Teleporter](#teleporter), [Remover](#remover), [Votes](#votes), 🆕 [AutoSplitter](#autosplitter), 🆕 [Spray](#spray) |
-| **World, events and items** | [Airdrop](#airdrop), [Meteor](#meteor), [AlphaWolf](#alphawolf), [Presents](#presents), [Survival](#survival), [Legendary](#legendary), [AK47](#ak47), [Rally](#rally), [NoMobs](#nomobs), [ClearSky](#clearsky), [NoGrass](#nograss), 🆕 [Skinner](#skinner), 🆕 [Dungeon](#dungeon), 🆕 [Archipelago](#archipelago) |
+| **World, events and items** | [Airdrop](#airdrop), [Meteor](#meteor), [AlphaWolf](#alphawolf), [Presents](#presents), [Survival](#survival), [Legendary](#legendary), [AK47](#ak47), [Rally](#rally), [NoMobs](#nomobs), [ClearSky](#clearsky), [NoGrass](#nograss), 🆕 [Skinner](#skinner), 🆕 [Dungeon](#dungeon), 🆕 [Archipelago](#archipelago), [Headlamp](#headlamp) |
 | **Running the server** | [ServerInfo](#serverinfo), [Groups](#groups), [Chat](#chat), [Jail](#jail), [Give](#give), [Creative](#creative), [ReservedSlots](#reservedslots), [WipeTimer](#wipetimer), [Stations](#stations), 🆕 [MapMaker](#mapmaker) |
 
 ### Arena
@@ -274,6 +274,17 @@ add the new materials to it, or delete the file to get them all.
 | `Permission` | Who may put it on: `""` everyone, else a permission such as `"skinner.vip"` (`rl_perm grant vip skinner.vip`). The others can still look at it |
 
 Every item of every skin is sent to every player who joins: keep it under a hundred in all.
+
+### Headlamp
+
+[Headlamp.cs](https://rustlegacy.io/plugins/Headlamp.cs): a lamp on a leather helmet. It lights where you look and leaves both hands free, for
+a night in the woods or a cave of a base. Everyone knows how to make it: 5 leather, 30 metal fragments, 5 low grade fuel.
+
+Wear it, then press the flashlight key (**F**) to switch it on or off; a flashlight on the gun in hand follows the same key. Its beam is weaker than a gun's, and it gives its wearer away
+as much: players and bots see it.
+
+`plugins/config/Headlamp.json` changes the color of the light (`"#ffb45a"` looks like a candle), the `Ingredients`, the crafting time and whether it needs a `Workbench`.
+It is also the shortest example of `Light` on a piece of head armor ([Custom items](#custom-items)).
 
 ### AlphaWolf
 
@@ -2690,7 +2701,7 @@ Give( player, "Golden M4" );
 | `Stats` | Values changed, by name: `Damage`, `DamageMin`, `Spread`, `FireRate`, `ClipSize`, `MaxStack`, `ReloadTime`, `Range`, `MaxUses`, `MaxHealth`... any number of the item's definition (weapons: see **Weapon numbers** below). `SmokeRadius` (meters) turns a thrown item into a smoke grenade: a cloud for 20 seconds that bots do not see through |
 | `Model` | Objects you place only: its model once placed, a model package of the s&box cloud (see **Models and sounds from the s&box cloud**) or a model path of the game; empty: the base's. Not for doors and window bars, whose frame fits the base's model. Its collision is the model's bounding box. While placing, the ghost and the room checks are the base's: pick a base about the model's size |
 | `UseLabel` | Objects you place only: an action in the use menu (E), `"Open shop"`. Choosing it calls `OnDeployableUse` |
-| `Light`, `LightRadius` | Objects you place only: once placed it lights the place around it, `"#ffb347"` (a lantern), within `LightRadius` meters (6 by default, 1 to 30). Every player sees it, also after the world is loaded again |
+| `Light`, `LightRadius` | Objects you place: once placed it lights the place around it, `"#ffb347"` (a lantern), within `LightRadius` meters (6 by default, 1 to 30). Every player sees it, also after the world is loaded again. 🆕 On head armor (`Base = "Leather Helmet"`): a lamp its wearer switches with the flashlight key, as [Headlamp](#headlamp) |
 | `Zoom` | Right click zooms to that field of view in degrees, whatever the base (binoculars from a flare: `Zoom = 15`; the right click then zooms instead of throwing the flare). The item hides while zoomed in |
 | `ViewModel`, `WorldModel`, `Sequences`, `Sight`, `Muzzle`, `ViewOffset`, `ViewAngles`, `Sounds` | A weapon or tool with its own model: see **Your own weapon model** below |
 

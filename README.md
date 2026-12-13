@@ -558,6 +558,15 @@ recipes are hidden in other games. Four paths to buy with a common pot send thos
 <code>/ap</code> <code>/ap hint</code> · <code>/ap archipelago.gg:12345 YourSlot</code> (admins)
 </td>
 </tr>
+<tr>
+<td valign="top">
+<a href="plugins/Headlamp.cs"><img src=".github/assets/screenshots/Headlamp.jpg" alt="Headlamp"></a>
+
+### 🔦 [Headlamp](plugins/Headlamp.cs)
+A lamp on a leather helmet: it lights where you look and leaves both hands free. Everyone can craft it, the flashlight key
+switches it, and it gives you away like a gun's.
+</td>
+</tr>
 </table>
 
 ### 🛠️ Running the server

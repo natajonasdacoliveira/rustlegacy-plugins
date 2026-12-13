@@ -549,25 +549,27 @@ Settings in `plugins/config/FloorIsLava.json`: matches at once, players, bots, r
 
 ### Horde
 
-[Horde.cs](https://rustlegacy.io/plugins/Horde.cs): hold out together against waves of zombies in a walled field. Your own
+[Horde.cs](https://rustlegacy.io/plugins/Horde.cs): survive rounds of zombies together, at night, in the fog. Your own
 inventory, health and position are put aside while you play and given back at the end, when you leave, when you disconnect
 and after a crash.
 
-- `/horde`: the [Games window](#the-games-window), to join a game, watch one or create yours. Several run at once, each in its own [room](#rooms). `/horde join`, `/horde leave`, `/horde shop`, `/horde ready`, `/horde again`, `/horde top`.
-- The creator picks the place: a rad town, an open field, or one at random.
-- The first wave comes 25 seconds after the first player. 10 players at most; who joins during a wave watches it, then plays.
-- Between two waves, the button "Ready" (Server plugin key 4, N) in the inventory or in the shop: once everyone is ready, the next wave comes in 3 seconds.
-- Each wave is bigger: runners from wave 3, brutes from wave 4, a giant bear every 5 waves with its health on screen.
-  25 alive at once at most, the rest of the wave waits. The last 3 are outlined through walls.
-- Kills and cleared waves earn points, spent in the shop during the 30 second break: ammo, medkits, grenades, guns, kevlar.
-- Who falls watches the others until the end of the wave and comes back with the first kit. Everyone down: it is over. The results have a button to play again, with the same options and the same friends.
-- Bots help you, up to the number the creator picks (`Bots`, `MaxBots`).
-- Rewards go into your own inventory at the end, by waves cleared (3, 5, 8, 10, 15), once an hour per player.
-- The zombies exist only for the players of the game, leave no loot and go at the end.
+- `/horde`: the [Games window](#the-games-window), to join a game, watch one or create yours. Several run at once, each in its own [room](#rooms). `/horde join`, `/horde leave`, `/horde again`, `/horde top`.
+- The creator picks the place: a rad town, an open field, or one at random. 10 players at most; who joins during a round watches it, then plays.
+- The rounds never stop: 8 seconds between two, each one bigger, tougher, then faster. You start with a P250 and 500 points.
+- A hit pays 10 points, a kill 60, to the head 100, with a blade 130.
+- Everything is bought where you stand, with E. Guns, grenades, first aid and armor hang on the walls; the ammo of a gun you carry is sold at the same place.
+- The mystery box gives a random weapon for 950 points, and moves after a few draws.
+- The field starts small. Each lamp you pay for pushes the fog back and opens more of it, with better things on its walls.
+- The zombies climb out of the ground: runners (round 3), runts (4), spitters (5), brutes and screamers (6), bombers (7).
+  They do not think much, but they throw flesh at who they cannot reach. A giant bear or a titan every 5 rounds. 25 alive at once at most, and the last ones are outlined through walls.
+- A dead zombie may leave a bonus, to walk through: ammo, instant kills, double points, a nuke or first aid, for the whole team.
+- Who falls is down for 30 seconds: 3 seconds beside them with E get them up, and a bot does it too. Otherwise they are back for the next round, with the pistol. Everyone down: it is over.
+- Bots help you, up to the number the creator picks (`Bots`, `MaxBots`), with better guns as the rounds go.
+- Rewards go into your own inventory at the end, by rounds cleared (3, 5, 8, 10, 15), once an hour per player. None with bots or in a private game.
 
 Admins: `/horde here` adds a field where they stand, first choice of the next games, `/horde random` picks a place each time, `/horde stop`.
 
-Settings in `plugins/config/Horde.json`: radius, players, break and wave length, most alive, kit, shop, rewards.
+Settings in `plugins/config/Horde.json`: the size of the field, players, bots, the first kit, what hangs on the walls and its prices (`Walls`), the lamps, the box, the rewards.
 
 ### PropHunt
 

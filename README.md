@@ -84,8 +84,8 @@ Jump from the plane, find crates, get out of the green gas that closes in. One l
 <a href="plugins/Horde.cs"><img src=".github/assets/screenshots/Horde.jpg" alt="Horde"></a>
 
 ### 🧟 [Horde](plugins/Horde.cs)
-Waves of zombies, a shop between them and a giant bear every five. Rewards by waves cleared.<br>
-<code>/horde</code> <code>/horde join</code> <code>/horde shop</code> <code>/horde top</code>
+Zombies climb out of the ground, round after round: runners, spitters, bombers, a boss every five. Buy guns off the walls, try the mystery box, light the lamps to push the fog back, get your friends up.<br>
+<code>/horde</code> <code>/horde join</code> <code>/horde top</code>
 </td>
 <td valign="top">
 <a href="plugins/PropHunt.cs"><img src=".github/assets/screenshots/PropHunt.jpg" alt="PropHunt"></a>

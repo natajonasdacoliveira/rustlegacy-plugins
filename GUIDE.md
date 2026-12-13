@@ -273,7 +273,7 @@ add the new materials to it, or delete the file to get them all.
 | `Color` | Of its icon and its name |
 | `Permission` | Who may put it on: `""` everyone, else a permission such as `"skinner.vip"` (`rl_perm grant vip skinner.vip`). The others can still look at it |
 
-Every item of every skin is sent to every player who joins: keep it to a few dozen in all.
+Every item of every skin is sent to every player who joins: keep it under a hundred in all.
 
 ### AlphaWolf
 
@@ -701,20 +701,27 @@ and after a crash.
 
 - `/race`: the [Games window](#the-games-window), to join a race, watch one or create yours: the circuit (or a random one), 1 to 5 laps and the vehicle. Several run at once, even on
   the same circuit, each in its own [room](#rooms).
-- Three circuits come with the plugin: **Easy Loop**; **Ramp Run**, with jumps, barriers and two forks where a short way is harder than the long one;
-  **Barn Road**, on the island, half on its real road and half through the woods, with tires, containers and spools on the way.
-- **Shift** with the throttle is the car's boost: 4 seconds on a gauge that fills up again in 15, and by a quarter at each checkpoint. Emptied, it
-  only comes back from a quarter.
+- Seven circuits come with the plugin:
+  - **Easy Loop**, and **Ramp Run**, with jumps, barriers and two forks where a short way is harder than the long one;
+  - on the island's own road, **Barn Road**, half through the woods, with tires, containers and spools on the way, and **Midnight Run**, one lap of 4 km at nightfall;
+  - over the sea, **Skyline** (a city at night), **Lava Run** (around a volcano) and **Docks** (a harbour), with jumps, and a shortcut without walls.
+- The circuit that the window and `/race join` offer first is drawn by lot, another one after each public race.
+- Places on the grid are drawn by lot too. The same race again starts the other way round than it finished, the last one in front.
+- **Shift** with the throttle is the car's boost: 4 seconds on a gauge that fills up again in 15, and by 15 % (first) to 40 % (last) at each checkpoint. Emptied, it
+  only comes back from a quarter. Close behind another car (its slipstream) it fills up in 4 seconds, even while you boost, and the bolts on the road give some of it: 20 % to the
+  first, up to 50 % to the last. They stay there for everybody.
 - The vehicle is the car. The motorbike and the minicopter are offered too while their Workshop addon (Rust Motorbike, Rust Minicopter) runs on
   the server.
 - In a minicopter, each checkpoint is an upright ring in the air, 16 m wide. Fly through them in order: a ring you missed must be
   flown through before the next one counts.
-- It starts after 30 seconds (5 when nobody else is on the server), or at once when who opened it presses **Y** (`/race start`).
+- It starts after 30 seconds (5 when nobody else is on the server), or at once when who opened it presses **Y** (`/race start`). A private race waits for
+  that **Y**, 3 minutes at most.
 - You start at the wheel on the grid, each in a car of their own color, then 3, 2, 1, GO.
-- Pass the checkpoints in order. A marker, a sign and a light show them, a card shows places, laps and gaps, and the minimap the other cars.
+- Drive through the arches in order: the next one shines, for you alone, and boards with arrows show the bends. The screen shows your place, lap, best lap,
+  clock, boost and the gaps, and the minimap the other cars.
 - `/race reset`, or **Server plugin key 4** (N), puts your car back at the last checkpoint (every 5 seconds at most), `/race leave` ends your race.
-- After 3 seconds on its roof or its side, or off an assembled track, your vehicle goes back there by itself.
-- The best lap of each player is kept for each circuit and each vehicle.
+- After 3 seconds on its roof or its side, or off the track, your vehicle goes back there by itself, and at once when it falls from a road in the air.
+- The best lap of each player is kept for each circuit and each vehicle. Alone, the ghost of the circuit's best lap runs beside you.
 - Bots drive the cars or the motorbikes left, up to the number the creator picks (`Bots`, 4, `MaxBots`). They wait a little for the best player or catch them up, keep no record, and do not fly.
 - The last lap is announced, and the winner at the end. Then **Y** runs the same race again (`/race again`).
 - Racers are not hurt and hurt nobody, race cars take no damage, and they are removed at the end.
@@ -750,6 +757,10 @@ Another plugin can add a track. The answer is `"ok"`, or why the track is refuse
 // name, start line, yaw, pieces
 CallPlugin( "Race", "track", "My Track", "24803,61732,5167", "90", "straight 50; curve 180 30; straight 100; curve 180 30; straight 50" );
 ```
+
+A portal or a sign can show the race that is played next: `CallPlugin( "Race", "next" )` answers five lines, the circuit, the vehicle, the laps, its
+picture (`ui/games/shots/...`) and how many players wait in it (`0`: nobody opened it yet). It is the circuit drawn by lot, or the public race that waits with the
+most players. `/games play race` opens or joins it.
 
 Settings in `plugins/config/Race.json`: racers, lobby and grid seconds, checkpoint size, ring height, time left after the
 first finish.
@@ -3583,6 +3594,16 @@ For an item of the game that floats or turns, see `SetPropItem`; for people and 
 | `models/plugins/outpost/stall.vmdl` | 3.7 × 4.8 × 4.3 m |
 | `models/plugins/outpost/target.vmdl` | 0.1 × 1.6 × 7.3 m |
 | `models/plugins/outpost/wardrobe.vmdl` | 1.1 × 2.0 × 2.2 m |
+| `models/plugins/race/board.vmdl` | 0.2 × 4.4 × 7.6 m |
+| `models/plugins/race/bolt.vmdl` | 0.2 × 2.8 × 2.8 m |
+| `models/plugins/race/docks.vmdl` | 340.0 × 244.4 × 51.1 m |
+| `models/plugins/race/gate.vmdl` | 0.6 × 15.9 × 10.3 m |
+| `models/plugins/race/gate_next.vmdl` | 0.6 × 15.9 × 10.3 m |
+| `models/plugins/race/ghost.vmdl` | 5.4 × 2.3 × 1.6 m |
+| `models/plugins/race/lamp.vmdl` | 0.4 × 2.5 × 10.2 m |
+| `models/plugins/race/lava_run.vmdl` | 500.2 × 395.4 × 79.6 m |
+| `models/plugins/race/skyline.vmdl` | 577.6 × 581.6 × 176.9 m |
+| `models/plugins/race/start.vmdl` | 0.6 × 16.0 × 11.4 m |
 | `models/plugins/stadium/boost_big.vmdl` | 3.5 × 3.5 × 2.0 m |
 | `models/plugins/stadium/boost_small.vmdl` | 1.4 × 1.4 × 0.1 m |
 | `models/plugins/stadium/stadium.vmdl` | 107.2 × 80.3 × 26.0 m |

@@ -100,8 +100,9 @@ Hide as a barrel or a crate in a rad town full of them while the hunters search,
 <a href="plugins/Race.cs"><img src=".github/assets/screenshots/Race.jpg" alt="Race"></a>
 
 ### 🏁 [Race](plugins/Race.cs)
-Car races with laps, gaps and records, with a boost, on the three circuits that come with it (jumps, shortcuts, a real road) or on those the admins make. On the
-motorbike or in the minicopter too, with their addon. Bots fill the grid, or race alone against the clock.<br>
+Car races on seven circuits: a city at night, a volcano over the lava, a harbour, the island's own road, with jumps and risky shortcuts, or on those the admins
+make. Boost, slipstream, bolts to pick up, and a grid drawn by lot, so that nobody always starts in front. On the motorbike or in the minicopter too, with their
+addon. Bots fill the grid, or race alone against the ghost of the best lap.<br>
 <code>/race</code> <code>/race join</code> <code>/race reset</code> <code>/race leave</code>
 </td>
 <td valign="top">

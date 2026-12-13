@@ -43,7 +43,7 @@ public class RaceConfig
 	public int MaxBots { get; set; } = 16;
 	/// <summary>The race starts by itself after this many seconds in the lobby.</summary>
 	public float LobbySeconds { get; set; } = 30f;
-	/// <summary>Seconds to get in the car before the countdown.</summary>
+	/// <summary>Seconds on the grid, at the wheel, before the countdown.</summary>
 	public float GridSeconds { get; set; } = 8f;
 	/// <summary>How far from a checkpoint a car still passes it.</summary>
 	public float GateMeters { get; set; } = 12f;
@@ -2052,6 +2052,7 @@ public class Race : RustPlugin
 		}
 		f.P.LegInjury = 0f;
 		f.P.Bleeding = 0f;
+		if ( SeatPlayer( f.P, f.Car ) ) return;   // at the wheel at once, never seen beside it; refused, Second tries again
 		f.P.Teleport( door );
 		LookAt( f.P, at + Vector3.Up * 40f );
 	}

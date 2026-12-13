@@ -725,7 +725,7 @@ public class CatamountLeague : RustPlugin
 		return at;
 	}
 
-	/// <summary>A new car near where the last one was, facing the ball, and its driver by the door. The driver's machine moves the car: the server
+	/// <summary>A new car near where the last one was, facing the ball, and its driver in it. The driver's machine moves the car: the server
 	/// can only make another one.</summary>
 	void Place( CatamountLeagueMatch m, CatamountLeaguePlayer f )
 	{
@@ -749,6 +749,7 @@ public class CatamountLeague : RustPlugin
 			if ( f.Body != null ) DriveBot( f.Body, f.Car );
 			return;
 		}
+		if ( SeatPlayer( f.P, f.Car ) ) return;   // at the wheel at once, never seen beside it; refused, WatchCar tries again
 		f.P.Teleport( InWorld( m, f.At ) + Rotation.FromYaw( yaw ).Left * 90f + Vector3.Up * 10f );
 		LookAt( f.P, InWorld( m, f.At ) + Vector3.Up * 40f );
 	}

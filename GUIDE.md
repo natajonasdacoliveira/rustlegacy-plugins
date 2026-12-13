@@ -260,13 +260,15 @@ others will see it, or the item alone, turning. **Put it on** changes it; **Plai
 A skin changes nothing else: the damage, the wear, the rounds loaded and the accessories stay. It stays on the item when it is dropped, stored or
 looted, and in the world save. A custom item of another plugin (a Golden M4) keeps its own look.
 
-It comes with gold and diamond for six items and an animated Liquid Metal M4. `plugins/config/Skinner.json` holds the list:
+It comes with 14 materials for six items (gold, diamond, 🆕 rust, three camos, carbon, damascus, blueprint, oil, frost, night sky, radioactive,
+molten) and an animated Liquid Metal M4. `plugins/config/Skinner.json` holds the list. A server that already has this file keeps its own list:
+add the new materials to it, or delete the file to get them all.
 
 | Setting of a skin | |
 | --- | --- |
 | `Name` | `"Gold"`: players read M4 (Gold) |
 | `Items` | The items it fits, by their names in the admin menu |
-| `Material` | `"gold"`, `"silver"`, `"copper"` or `"diamond"`: fits any item |
+| `Material` | `"gold"`, `"rust"`, `"molten"`... fits any item. The list is in **Custom items**, Materials |
 | `Texture`, `WorldTexture`, `Fps` | Or a picture painted on one item's texture, in first person and as the others see it, as in **Custom items**, Skins |
 | `Color` | Of its icon and its name |
 | `Permission` | Who may put it on: `""` everyone, else a permission such as `"skinner.vip"` (`rl_perm grant vip skinner.vip`). The others can still look at it |
@@ -2633,7 +2635,7 @@ Give( player, "Golden M4" );
 | `Icon` | An image address (see **Images**; the thumbnail of a package on sbox.game works too) or another item's name to borrow its icon; empty: the base's |
 | `Tint` | Its color, `"#rrggbb"`: on its icon, as a frame around it in the inventory, on its name, and on its model in hand. Give every custom item one, so players can tell it from its base at a glance |
 | `PaintModel` | `true`: its model in hand is painted all in `Tint` (a golden gun) instead of only tinted, since a tint barely shows on a dark weapon |
-| `Material` | 🆕 What its model is made of, in hand and worn: `"gold"`, `"silver"`, `"copper"`, polished metals that mirror a sky and a horizon as they turn, or `"diamond"`, cut in facets. The engravings of a weapon stay on the metals. It only follows the light around it: nearly black at night without a torch. Wins over `PaintModel` and `Dye`; `Texture` wins over it. Give the item a `Tint` of that color too, for its icon and its name |
+| `Material` | What its model is made of, in hand and worn: `"gold"`, `"rust"`, `"molten"`... See **Materials** below. Wins over `PaintModel` and `Dye`; `Texture` wins over it. Give the item a `Tint` of that color too, for its icon and its name |
 | `Dye` | Armor: the color its cloth is dyed in, `"#rrggbb"`, whatever the base's own color; its folds stay. On the body and the first-person sleeve, not its icon. `Dye = "#252e3a"` on a Leather Vest: a blue hoodie |
 | `Texture` | A skin: an image address (see **Images**) that replaces its model's texture in first person. Several addresses separated by spaces make an animated skin. See **Skins** below. Wins over `PaintModel` |
 | `WorldTexture` | The same for the model the other players see in its hand, which has its own texture. Empty: the others see the base's |
@@ -2646,6 +2648,28 @@ Give( player, "Golden M4" );
 | `Light`, `LightRadius` | Objects you place only: once placed it lights the place around it, `"#ffb347"` (a lantern), within `LightRadius` meters (6 by default, 1 to 30). Every player sees it, also after the world is loaded again |
 | `Zoom` | Right click zooms to that field of view in degrees, whatever the base (binoculars from a flare: `Zoom = 15`; the right click then zooms instead of throwing the flare). The item hides while zoomed in |
 | `ViewModel`, `WorldModel`, `Sequences`, `Sight`, `Muzzle`, `ViewOffset`, `ViewAngles`, `Sounds` | A weapon or tool with its own model: see **Your own weapon model** below |
+
+**Materials.** 🆕 A `Material` fits any weapon, tool or armor, with nothing to paint: it is drawn on the model itself, at the same scale on
+a pistol and on a rifle, and what the item's own texture draws (engravings, grooves, worn edges) stays readable under it. The others see it on
+you as you see it in hand.
+
+| `Material` | `Tint` to go with it | |
+| --- | --- | --- |
+| `"gold"`, `"silver"`, `"copper"` | `#ffc83c`, `#e6e8ee`, `#f09a6b` | Polished metal: mirrors a sky and a horizon as it turns |
+| `"diamond"` | `#9fe8ff` | Cut in facets |
+| `"rust"` | `#b5622e` | Eaten by rust: the item's own paint shows between the patches |
+| `"forest"`, `"desert"`, `"snow"` | `#6f8a4a`, `#cfae74`, `#dfe6ea` | Camouflage |
+| `"carbon"` | `#8a929c` | Woven fibre: its two threads swap light and dark as it turns |
+| `"damascus"` | `#b9c0c8` | Folded steel, in etched layers |
+| `"oil"` | `#a678e0` | Black metal under a film of oil: its colors change with the angle, and flow slowly |
+| `"frost"` | `#a9dcff` | Ferns of ice creep over it, crystals glint as it turns |
+| `"blueprint"` | `#4f9dff` | Its own lines drawn in white on blue paper; a light sweeps over them. Glows |
+| `"nightsky"` | `#7a6cff` | Stars and clouds deep inside: they slide behind the surface as it turns. Glows |
+| `"radioactive"` | `#8dff3a` | Slime in the grooves, breathing and bubbling. Glows |
+| `"molten"` | `#ff6a1e` | Black rock over lava that flows in its cracks. Glows |
+
+The ones that glow are seen at night without a torch, by the others too. The rest only follow the light around them: nearly black at night. A
+`"molten"` or `"radioactive"` gun flares up at each shot, in first person.
 
 `Give( player, "Golden M4" )` gives it by its title or its id, and `IsItem( stack, "legendary_golden_m4" )` tells if a
 stack is one. A custom item never stacks with its base, but it counts as its base wherever the game counts items: a
@@ -2673,7 +2697,7 @@ its tint, its name and its values, not its model. Plugins cannot add a new weapo
 
 **Armor numbers and looks.** `Stats` also takes armor numbers, one per damage type: `Protection.Bullet`, `Protection.Melee`,
 `Protection.Explosion`, `Protection.Radiation`, `Protection.Cold`, `Protection.Generic`. Worn, a custom armor wears its
-`Tint`: tinted, or painted all over with `PaintModel`, or in metal or diamond with `Material`, or a skin with `Texture`, on the piece the others see on the body
+`Tint`: tinted, or painted all over with `PaintModel`, or in a `Material`, or a skin with `Texture`, on the piece the others see on the body
 and on the corpse; the skin of the body and the other pieces keep theirs. The textures to paint over are in
 [skins](https://github.com/rustlegacyio/rustlegacy-plugins/tree/main/skins#worn-armor).
 

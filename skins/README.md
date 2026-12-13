@@ -1,5 +1,9 @@
 # 🎨 Skin templates
 
+**No painting needed?** An item's `Material` gives it one of 16 ready-made looks that fit any weapon, tool or armor: `"gold"`, `"silver"`,
+`"copper"`, `"diamond"`, `"rust"`, `"forest"`, `"desert"`, `"snow"`, `"carbon"`, `"damascus"`, `"oil"`, `"frost"`, `"blueprint"`, `"nightsky"`,
+`"radioactive"`, `"molten"`. See [guide, Materials](../GUIDE.md#custom-items). To paint your own, read on.
+
 The texture of every item you can hold, to paint your own skins for custom items (`PluginItem.Texture`,
 `WorldTexture`). How to use them, animated skins and limits: [guide, Skins](../GUIDE.md#custom-items).
 

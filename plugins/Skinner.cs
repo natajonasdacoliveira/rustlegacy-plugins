@@ -3,8 +3,9 @@
 //   /skin    the skins of what you hold (or the Skins tile of the plugin menu, M)
 // A skin only changes the look: the numbers, the wear, the rounds loaded, the accessories and the uses stay. Plain gives the item its
 // own look back.
-// Settings: plugins/config/Skinner.json, one entry per skin: a Material ("gold", "silver", "copper", "diamond") that fits any item,
-// or a picture painted on an item's texture (https://github.com/rustlegacyio/rustlegacy-plugins/tree/main/skins), which fits that item only.
+// Settings: plugins/config/Skinner.json, one entry per skin: a Material that fits any item ("gold", "silver", "copper", "diamond", "rust",
+// "forest", "desert", "snow", "carbon", "damascus", "oil", "frost", "molten", "nightsky", "radioactive", "blueprint"), or a picture painted
+// on an item's texture (https://github.com/rustlegacyio/rustlegacy-plugins/tree/main/skins), which fits that item only.
 // Permission keeps a skin for some players: "skinner.vip", then rl_perm grant vip skinner.vip.
 // Install: copy this file into the server's data folder, plugins/Skinner.cs.
 // Script engine rules: test objects with != null, no static fields that change, callbacks with one parameter at most.
@@ -16,7 +17,7 @@ public class SkinnerSkin
 	public string Name { get; set; } = "";
 	/// <summary>The items it fits, by their names in the admin menu.</summary>
 	public List<string> Items { get; set; } = new List<string>();
-	/// <summary>"gold", "silver", "copper" or "diamond"; "": the pictures below.</summary>
+	/// <summary>"gold", "rust", "molten"... (the list is at the top of this file); "": the pictures below.</summary>
 	public string Material { get; set; } = "";
 	/// <summary>Image addresses, in first person and on the model the others see; several split by spaces: an animation.</summary>
 	public string Texture { get; set; } = "";
@@ -30,13 +31,29 @@ public class SkinnerSkin
 
 public class SkinnerConfig
 {
-	/// <summary>Every item of every skin is sent to every player who joins: a few dozen in all, not hundreds.</summary>
+	/// <summary>Every item of every skin is sent to every player who joins: a hundred in all at most.</summary>
 	public List<SkinnerSkin> Skins { get; set; } = new List<SkinnerSkin>
 	{
-		new SkinnerSkin { Name = "Gold", Material = "gold", Color = "#ffc83c", Items = new List<string> { "M4", "MP5A4", "Bolt Action Rifle", "P250", "Hatchet", "Pick Axe" } },
-		new SkinnerSkin { Name = "Diamond", Material = "diamond", Color = "#9fe8ff", Items = new List<string> { "M4", "MP5A4", "Bolt Action Rifle", "P250", "Hatchet", "Pick Axe" } },
+		Made( "Gold", "gold", "#ffc83c" ),
+		Made( "Diamond", "diamond", "#9fe8ff" ),
+		Made( "Rusted", "rust", "#b5622e" ),
+		Made( "Forest Camo", "forest", "#6f8a4a" ),
+		Made( "Desert Camo", "desert", "#cfae74" ),
+		Made( "Snow Camo", "snow", "#dfe6ea" ),
+		Made( "Carbon", "carbon", "#8a929c" ),
+		Made( "Damascus", "damascus", "#b9c0c8" ),
+		Made( "Blueprint", "blueprint", "#4f9dff" ),
+		Made( "Oil Slick", "oil", "#a678e0" ),
+		Made( "Frostbitten", "frost", "#a9dcff" ),
+		Made( "Night Sky", "nightsky", "#7a6cff" ),
+		Made( "Radioactive", "radioactive", "#8dff3a" ),
+		Made( "Molten", "molten", "#ff6a1e" ),
 		new SkinnerSkin { Name = "Liquid Metal", Texture = Liquid(), WorldTexture = Liquid(), Fps = 6f, Color = "#c8ccd4", Items = new List<string> { "M4" } },
 	};
+
+	/// <summary>A material on the weapons and tools people carry most.</summary>
+	static SkinnerSkin Made( string name, string material, string color ) => new SkinnerSkin { Name = name, Material = material, Color = color,
+		Items = new List<string> { "M4", "MP5A4", "Bolt Action Rifle", "P250", "Hatchet", "Pick Axe" } };
 
 	/// <summary>Nine pictures played back and forth.</summary>
 	static string Liquid()
@@ -67,7 +84,7 @@ public class Skinner : RustPlugin
 	const string Accent = "#e0a3ff";
 	const string Plain = "plain";
 
-	public override string Description => "Skins for the weapon in your hand: gold, diamond or a picture, seen in 3D before you put one on. /skin";
+	public override string Description => "Skins for the weapon in your hand: gold, camo, frost, lava or a picture, seen in 3D before you put one on. /skin";
 
 	SkinnerData _data;
 	readonly List<SkinnerLook> _looks = new List<SkinnerLook>();

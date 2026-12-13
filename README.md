@@ -526,8 +526,8 @@ No grass for anyone while it runs: nobody hides in it, nobody gains by turning i
 <a href="plugins/Skinner.cs"><img src=".github/assets/screenshots/Skinner.jpg" alt="Skinner"></a>
 
 ### 🎨 [Skinner](plugins/Skinner.cs) 🆕
-Another look for the weapon in your hand: gold, diamond or your own pictures. See it in first person, on you or turning,
-then put it on; wear, rounds and accessories stay.<br>
+Another look for the weapon in your hand: gold, diamond, camo, carbon, frost, molten... 14 materials or your own pictures.
+See it in first person, on you or turning, then put it on; wear, rounds and accessories stay.<br>
 <code>/skin</code>
 </td>
 </tr>

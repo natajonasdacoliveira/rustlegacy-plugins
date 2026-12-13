@@ -192,6 +192,14 @@ Jump courses against the clock. An admin draws them by walking: a start, up to 4
 last checkpoint; the five best times are on a board at the start.<br>
 <code>/parkour</code> <code>/parkour back</code> · <code>/parkour new</code> <code>/parkour point</code> <code>/parkour finish</code> (admins)
 </td>
+<td valign="top">
+<a href="plugins/Build.cs"><img src=".github/assets/screenshots/Build.jpg" alt="Build"></a>
+
+### 🏠 [Build](plugins/Build.cs)
+One world where everybody builds, with endless pieces, flying. Your base waits for you, your friends can build in it, the others visit and like it.
+Erased every Monday.<br>
+<code>/build</code> <code>/build leave</code> · Build button, key 4
+</td>
 </tr>
 </table>
 

@@ -115,7 +115,7 @@ Each player can change these keys in the s&box key bindings. The chat commands b
 
 | | Plugins |
 | --- | --- |
-| **Mini-games** | [Arena](#arena), [Duel](#duel), [CaptureTheFlag](#capturetheflag), [BattleRoyale](#battleroyale), [Horde](#horde), [PropHunt](#prophunt), [Race](#race), [KingOfTheHill](#kingofthehill), 🆕 [FloorIsLava](#floorislava), 🆕 [Infection](#infection), 🆕 [AnimalHunt](#animalhunt), 🆕 [RaidTraining](#raidtraining), 🆕 [TTT](#ttt), 🆕 [Murder](#murder), 🆕 [CatamountLeague](#catamountleague), 🆕 [Party](#party), 🆕 [Parkour](#parkour) |
+| **Mini-games** | [Arena](#arena), [Duel](#duel), [CaptureTheFlag](#capturetheflag), [BattleRoyale](#battleroyale), [Horde](#horde), [PropHunt](#prophunt), [Race](#race), [KingOfTheHill](#kingofthehill), 🆕 [FloorIsLava](#floorislava), 🆕 [Infection](#infection), 🆕 [AnimalHunt](#animalhunt), 🆕 [RaidTraining](#raidtraining), 🆕 [TTT](#ttt), 🆕 [Murder](#murder), 🆕 [CatamountLeague](#catamountleague), 🆕 [Party](#party), 🆕 [Parkour](#parkour), [Build](#build) |
 | **Money and rewards** | [Economy](#economy), [Casino](#casino), [Cases](#cases), [Quests](#quests), [Levels](#levels), [Bounty](#bounty), [ChatGames](#chatgames), [Kits](#kits), [Recycler](#recycler), [Outpost](#outpost) |
 | **PvP and raids** | [KillFeed](#killfeed), [Karma](#karma), [RaidBlock](#raidblock), [WipeBlock](#wipeblock), [SafeZones](#safezones), [OfflineRaid](#offlineraid) |
 | **Bases and community** | [Clans](#clans), [Home](#home), [Backpack](#backpack), [AutoDoors](#autodoors), [BaseLights](#baselights), [Teleporter](#teleporter), [Remover](#remover), [Votes](#votes), 🆕 [AutoSplitter](#autosplitter), 🆕 [Spray](#spray) |
@@ -426,6 +426,29 @@ An admin draws a course by walking it:
 | `/parkour finish` | The last point: the course is open |
 | `/parkour undo` | Takes the last point away |
 | `/parkour reset <name>`, `/parkour delete <name>` | Clears its times, deletes it |
+
+### Build
+
+[Build.cs](https://rustlegacy.io/plugins/Build.cs): one world where everybody builds together, with endless pieces, flying. Nothing is raided and
+nobody dies. `/build` opens it (or the [Games window](#the-games-window)), and what they carry waits on the island. It stays when the last player leaves,
+when the plugins restart and when the server does. Every **Monday at 5:00 UTC** it is erased and starts again: the corner of the screen says how long is
+left, and everyone inside is told 1 hour, 15, 5 and 1 minutes before.
+
+A first foundation marks a base: the 25 m around it are its owner's. They come back to it next time, find it under **My base**, and choose who else builds
+there: players one by one, their team, their [clan](#clans). Everyone can visit the others under **Bases** and like them: the most liked come first.
+
+| | |
+| --- | --- |
+| **N** | The window: pieces (wood and metal), objects (doors, boxes, fires, beds...), posters, my base, the other bases |
+| **J** | Walk, or fly again |
+| The red **Remover** (6) | Hit a piece, an object or a poster of your base: it is gone. One that holds others up asks for a second hit |
+| `/build leave` | Back where they were, with their things |
+
+Admins may build and remove in every base, and erase one from the **Bases** tab while they are in it.
+
+In `plugins/config/Build.json`: where the world is (`X` and `Y` on the map, `WorldMeters` around it: the wide valley of M9), `BaseMeters`, what a base may have (`PiecesPerBase` 400,
+`ObjectsPerBase` 60, `PostersPerBase` 10), what they may all have together (`Total` 6000), `MaxPlayers`, the `Hour` it always is there, and the `Pictures` of the
+posters, as in [Spray](#spray). `CallPlugin( "Build", "left" )` answers "Erased in 3 d 4 h", for a sign.
 
 ### KingOfTheHill
 

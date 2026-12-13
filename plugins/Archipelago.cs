@@ -108,6 +108,8 @@ public class ApState
 	public List<string> Visited { get; set; } = new List<string>();
 	/// <summary>Charges the vault took.</summary>
 	public int VaultHits { get; set; }
+	/// <summary>Charges lit on it that have not blown up yet.</summary>
+	public int Burning { get; set; }
 	/// <summary>The goal is reached; told to the room at every connection.</summary>
 	public bool Won { get; set; }
 	/// <summary>SteamIDs who hid the pot.</summary>
@@ -195,6 +197,8 @@ public class Archipelago : RustPlugin
 	List<Guid> _opened = new List<Guid>();
 	/// <summary>SteamID → the tab they opened last, refreshed when something happens.</summary>
 	Dictionary<string, string> _tabs = new Dictionary<string, string>();
+	/// <summary>SteamID → when they last wrote to the room (RealTime.Now).</summary>
+	Dictionary<string, float> _saidAt = new Dictionary<string, float>();
 	/// <summary>Starting recipes taken back, to give back when the seed is left.</summary>
 	List<string> _taken = new List<string>();
 	/// <summary>Server settings as they were before the seed.</summary>
@@ -289,6 +293,7 @@ public class Archipelago : RustPlugin
 			// new, or moved from another world, which lets go of it; everyone starts over here with the recipes received
 			_state.World = _world;
 			_state.Reset.Clear();
+			_state.Burning = 0;
 			var others = new List<string>();
 			foreach ( var w in _worlds.Worlds ) if ( w.Value.File == file ) others.Add( w.Key );
 			foreach ( var key in others ) _worlds.Worlds.Remove( key );
@@ -302,6 +307,8 @@ public class Archipelago : RustPlugin
 		_gathered = 0;
 		_opened.Clear();
 		SetPayday();
+		// lit before the plugins restarted: they blew up meanwhile, or are about to
+		for ( var i = 0; i < _state.Burning; i++ ) Light();
 		// 60 m around the middle of their buildings: there, no doubt, and less than half of the radiation's reach
 		foreach ( var name in PlaceNames )
 		{
@@ -325,6 +332,7 @@ public class Archipelago : RustPlugin
 	void Leave()
 	{
 		ApDisconnect();
+		if ( _state != null ) _state.Burning = 0;
 		Save();
 		_room = null;
 		if ( _state == null ) return;
@@ -367,7 +375,10 @@ public class Archipelago : RustPlugin
 		Force( "rl_zombies", 1f );
 		if ( GetSetting( "rl_map" ) == 0f ) Force( "rl_map", 1f );   // the vault is on it
 		if ( GetSetting( "rl_mob_scale" ) < 0.34f ) Force( "rl_mob_scale", 0.34f );
-		if ( GetSetting( "rl_airdrop_interval" ) <= 0f ) Force( "rl_airdrop_interval", 15f );
+		// archipelago/rustlegacy/shop.py counts on one every 15 minutes
+		Force( "rl_airdrops", 1f );
+		var airdrops = GetSetting( "rl_airdrop_interval" );
+		if ( airdrops <= 0f || airdrops > 15f ) Force( "rl_airdrop_interval", 15f );
 		Force( "rl_airdrop_min_players", 1f );
 	}
 
@@ -531,6 +542,7 @@ public class Archipelago : RustPlugin
 		var given = _state.ItemIndex;
 		var ready = VaultReady();
 		var news = new List<string>();
+		var learned = new List<string>();
 		for ( var i = 0; i < items.Count; i++ )
 		{
 			var item = items[i];
@@ -541,7 +553,11 @@ public class Archipelago : RustPlugin
 			{
 				var title = _state.Seed.recipes[id];
 				name = title;
-				if ( !_state.Recipes.Contains( title ) ) _state.Recipes.Add( title );
+				if ( !_state.Recipes.Contains( title ) )
+				{
+					_state.Recipes.Add( title );
+					learned.Add( title );
+				}
 			}
 			else if ( isNew && _state.Seed.grants.ContainsKey( id ) )
 			{
@@ -554,7 +570,9 @@ public class Archipelago : RustPlugin
 		}
 		_state.ItemIndex = Math.Max( given, index + items.Count );
 		Save();   // before anyone hears of it: a crash here must not give twice
-		foreach ( var p in Players ) Welcome( p );
+		// the others were taught when they were received, or when the player came
+		foreach ( var p in Players ) foreach ( var title in learned ) Teach( p, title );
+		Hud();
 		if ( !ready && VaultReady() && _vault != null )
 		{
 			DressVault();
@@ -563,7 +581,7 @@ public class Archipelago : RustPlugin
 			Log( line );
 			Broadcast( line );
 		}
-		else if ( news.Count > 0 && _vault != null ) DressVault();   // one recipe less on its sign
+		else if ( news.Count + learned.Count > 0 && _vault != null ) DressVault();   // one recipe less on its sign
 		if ( news.Count == 0 ) return;
 		// what came while the room was away has no line of its own from the room; a lone item is the very first one, live
 		if ( index == 0 && items.Count > 1 ) foreach ( var line in news ) Say( line );
@@ -649,10 +667,17 @@ public class Archipelago : RustPlugin
 		Count( $"build:{item.Title}", 1 );
 		if ( item.Title == Charge && _vault != null && _vault.GetBounds().Grow( 12f ).Contains( placed.WorldPosition ) )
 		{
-			// it blows up by itself after 5 s; the prop takes no damage from it
-			var seed = _state;
-			After( 5.2f, () => HitVault( seed ) );
+			_state.Burning++;
+			Save();   // the plugins can restart before it blows
+			Light();
 		}
+	}
+
+	/// <summary>A charge on the vault blows up by itself after 5 s; the prop takes no damage from it.</summary>
+	void Light()
+	{
+		var seed = _state;
+		After( 5.2f, () => HitVault( seed ) );
 	}
 
 	public override bool? CanLoot( RustPlayer player, GameObject container )
@@ -769,7 +794,10 @@ public class Archipelago : RustPlugin
 
 	void HitVault( ApState seed )
 	{
-		if ( seed != _state || _vault == null ) return;
+		if ( seed != _state ) return;
+		_state.Burning--;
+		_dirty = true;
+		if ( _vault == null ) return;   // one too many
 		_state.VaultHits++;
 		_state.Won = _state.VaultHits >= _state.Seed.vault_charges;
 		Save();
@@ -1038,6 +1066,9 @@ public class Archipelago : RustPlugin
 		var command = text.TrimStart().StartsWith( "!" );
 		if ( !hint && command && !IsAdmin( p ) ) { Reply( p, "Commands of the room are for the host and the admins." ); return; }
 		if ( AdminMutes.Of( p.SteamId, false ) != null ) { Reply( p, "You are muted." ); return; }
+		// every player of every game of the room reads it
+		if ( _saidAt.ContainsKey( p.SteamId ) && RealTime.Now - _saidAt[p.SteamId] < 2f ) { Reply( p, "Wait 2 seconds between two lines." ); return; }
+		_saidAt[p.SteamId] = RealTime.Now;
 		// the room only knows the slot, and takes a line that starts with "!" for a command, whatever the player's name
 		ApSay( command ? text : $"{p.DisplayName.TrimStart( '!', ' ' )}: {text}" );
 	}

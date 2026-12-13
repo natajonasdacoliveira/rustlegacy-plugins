@@ -102,10 +102,15 @@ public class ServerInfo : RustPlugin
 	public override void OnPlayerConnected( RustPlayer player )
 	{
 		Decorate( player );
+	}
+
+	/// <summary>Their loading screen just went.</summary>
+	public override void OnPlayerReady( RustPlayer player )
+	{
 		if ( !_config.ShowOnFirstJoin || _data.Seen.Contains( player.SteamId ) ) return;
 		_data.Seen.Add( player.SteamId );
 		SaveData( _data );
-		After( 8f, () => Show( player, -1 ) );   // once their game has loaded
+		Show( player, -1 );
 	}
 
 	void Decorate( RustPlayer p )

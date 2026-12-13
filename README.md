@@ -568,7 +568,7 @@ Manage groups and permissions in game: a menu with every player online under eac
 <a href="plugins/Chat.cs"><img src=".github/assets/screenshots/Chat.jpg" alt="Chat"></a>
 
 ### 💬 [Chat](plugins/Chat.cs)
-Tags before the names of admins and VIPs, a word filter and a mute, after Legacy's *EasyChat* and *BlockedSystem*.<br>
+Tags before the names of admins and VIPs, a word filter and a mute, after Legacy's *EasyChat* and *BlockedSystem*, and the server's own emojis.<br>
 <code>/mute</code> <code>/unmute</code> (admins)
 </td>
 <td valign="top">
@@ -686,8 +686,8 @@ on your own computer. The [📖 plugin guide](GUIDE.md) covers it all:
 [Arena.cs](plugins/Arena.cs) is the complete example (commands, menu, button, config, saved data, inventories, damage rules,
 respawns); [Creative.cs](plugins/Creative.cs) and [Give.cs](plugins/Give.cs) are short ones. [MountCamp](examples/MountCamp.cs) shows
 models of another installed game, [SecondIsland](examples/SecondIsland.cs) a second island with another life for each player,
-[RoadsideShop](examples/RoadsideShop.cs) a shop you walk up to with a car to buy and [BreakableCrate](examples/BreakableCrate.cs)
-a crate that breaks in stages; the files of [examples](examples) do not come with the game.
+[RoadsideShop](examples/RoadsideShop.cs) a shop you walk up to with a car to buy, [BreakableCrate](examples/BreakableCrate.cs)
+a crate that breaks in stages and [ChatPoll](examples/ChatPoll.cs) a question with buttons in the chat; the files of [examples](examples) do not come with the game.
 
 > [!NOTE]
 > Plugins run on the server only, inside s&box's script sandbox: they cannot read files outside the game's data folder,

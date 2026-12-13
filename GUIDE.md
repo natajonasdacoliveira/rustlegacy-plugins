@@ -348,6 +348,9 @@ server's owner changes the `admin` group.
 and a mute: admins type `/mute <player> [minutes]` (60 by default) and `/unmute <player>` (the SteamID of one who left; `/unmute` alone lists them). Add a tag for any group in
 the settings, with an icon: a Material icon name or an image address (`Icon`), and its tooltip (`Tooltip`).
 
+Emojis of your own: put pictures (`.png`, `.jpg`, `.webp` or `.gif`, 64 KB and 256 pixels a side at most) in the `plugins/emojis/` folder of the
+server, as many as you want. `pepe.png` is `:pepe:` in the chat a few seconds later, without a restart. See [Emojis](#emojis).
+
 ### Remover
 
 [Remover.cs](https://rustlegacy.io/plugins/Remover.cs): players take down a piece of their own building or an object
@@ -1494,7 +1497,8 @@ that returns something other than `null` decides.
 | `void OnLoaded()` | The plugin starts (server start, or a plugin file changed) |
 | `void OnUnloaded()` | The plugin stops. Its commands and timers are removed for you |
 | `string CanConnect( PluginConnection c )` | Someone asks to join, before they appear: return a text to refuse them with it (reserved slots, whitelist, bad names), `null` to let them in. `c.SteamId`, `c.Name`, `c.IsAdmin` |
-| `void OnPlayerConnected( RustPlayer player )` | A player appears on the server |
+| `void OnPlayerConnected( RustPlayer player )` | A player appears on the server; their own screen is still loading |
+| `void OnPlayerReady( RustPlayer player )` | Their loading screen just went and they see the world: the place for a welcome window or a notice, instead of a wait of a few seconds in `OnPlayerConnected`. Once per visit; `OnLoaded` sees to the players already there when the plugins restart |
 | `void OnPlayerDisconnected( RustPlayer player )` | A player leaves, before their sleeper and inventory are saved. `player.Teleport( position )` here chooses where their sleeper lies (a plain `WorldPosition` does nothing: their machine is gone) |
 | `string OnPlayerChat( RustPlayer player, string message )` | A player writes in the public chat (not commands or whispers). `null`: the line goes out as it is; `""`: it is blocked; another text goes out instead. Each plugin gets the text the previous one returned |
 | `string OnWakeUpMessage( RustPlayer player, long secondsAway, string message )` | 🆕 A player comes back to their sleeping body and is about to read "You've woken up from 5 minutes of unconsciousness.". `null`: it shows; `""`: nothing does; another text shows instead |
@@ -1612,6 +1616,8 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `AddCommand( "name", cmd => ..., "help", adminOnly, "args" )` | Chat command `/name`. `cmd.Player` typed it, `cmd.Args` holds the words after it, `cmd.Arg( 0 )` the first one in lower case ("" if missing). It shows in `/help` and in the chat's suggestions while typing, with `args` (for example `"join \| leave"`). A name of the game's own (`help`, `w`, `r`, `discord`) replaces that command and its other spellings (`/?`, `/commands`); `/report` always stays the game's |
 | `After( seconds, () => ... )`, `Every( seconds, () => ... )` | Run code later, once or repeatedly |
 | `Reply( player, text )`, `Broadcast( text )` | Chat line for one player, or everyone, starting with `[Name]`. Rich text: see below |
+| `Reply( player, line )`, `Broadcast( line )` | The same with a `PluginChat`: links, buttons and icons, see **Chat lines to click** |
+| `AddEmoji( "pepe", image )`, `AddEmojis( "emojis" )` | Emojis of your own for the chat, `:pepe:`: one picture, or every picture of a folder. See **Emojis** |
 | `T( player, "text", values )` | 🆕 The text in the language this player reads, with `{0}`, `{1}`... replaced by the values. See **Translate your plugin** |
 | `AddTranslations( "fr", texts )` | 🆕 Your plugin's texts in another language: the English text, then its translation. In `OnLoaded` |
 | `LanguageOf( player )` | 🆕 `"en"`, `"fr"`, `"de"`, `"es"`, `"it"`, `"pt"` or `"ru"` |
@@ -2009,6 +2015,58 @@ slider, a tile. To see your plugin in another language, pick a flag at the botto
 `<i>italic</i>`, `<u>underline</u>`, `<s>strike</s>`, `<color=#ff8800>colour</color>` (or a colour name:
 `<color=orange>`), `<size=20>size</size>` (8 to 40). Any other tag is shown as typed, so a player's name cannot inject
 anything. `[Name]` is added in front of every line in the plugin's colour.
+
+### Chat lines to click
+
+Give `Reply` or `Broadcast` a `PluginChat` instead of a text: a line made of pieces, some of which run a chat command.
+
+```csharp
+Broadcast( new PluginChat().Text( "Day or night? " ).Button( "Day", "/vote day", "wb_sunny" ).Button( "Night", "/vote night", "dark_mode" ) );
+
+Reply( player, new PluginChat()
+	.Icon( "M4" ).Text( " The shop is open. ", "#ffcc00", true )
+	.Link( "See the prices", "/shop", "Opens the shop" ) );
+```
+
+| Piece | |
+| --- | --- |
+| `.Text( text, color, bold )` | Plain text: the tags of **Rich text** show as typed, `:emojis:` work. `color` and `bold` are optional |
+| `.Link( text, "/command", tooltip, color )` | Underlined text to click |
+| `.Button( label, "/command", icon, tooltip, color )` | A small button, with an icon before its label if you give one |
+| `.Icon( icon, color, tooltip )` | A [Material icon](https://fonts.google.com/icons) (`"star"`), an item's picture by its name (`"M4"`), or an image (see **Images**) |
+
+- The mouse is free while the chat is open: players press Enter, then click. With the chat closed, the end of the line says so ("[RETURN] to click").
+- A click runs a command of a plugin with the player's own rights, as if they had typed it, and closes the chat. Anyone can type that command
+  too, at any time: check in it that the vote is still open, that they have the money, that the invitation was theirs.
+- What a player writes or is called is always plain text, in their own lines and in a `.Text`: nobody can make a button but your code.
+- 40 pieces and 600 characters a line at most; a command has 256 characters at most.
+
+[ChatPoll.cs](https://github.com/rustlegacyio/rustlegacy-plugins/blob/main/examples/ChatPoll.cs) is a complete example: a question with Yes and No buttons.
+
+### Emojis
+
+A server can have emojis of its own: `:pepe:` in the chat becomes your picture. They are in the list behind the smiley, and typing `:pe` suggests them.
+
+**Without code**: turn on the [Chat](#chat) plugin and put pictures in `plugins/emojis/`. `pepe.png` is `:pepe:`. The folder is read every 10 seconds.
+
+In a plugin, in `OnLoaded`:
+
+```csharp
+AddEmojis( "my_emojis" );                                // every picture of plugins/my_emojis/, each under the name of its file
+AddEmoji( "pepe", "my_emojis/frog.png" );                // one file of the plugins folder
+AddEmoji( "gg", "https://i.imgur.com/abcdefg.png" );     // or an image address, see Images
+```
+
+- **Formats**: `.png`, `.jpg`, `.webp` or `.gif` (its first image: they do not move), 64 KB and 256 pixels a side at most. They show 24 pixels
+  high: 64 x 64 with a transparent background is enough.
+- **Names**: letters, digits, `-` and `_`, 32 at most; a file's other characters become `_` (`Big Blue.png` is `:big_blue:`). Yours wins over the
+  game's emoji of the same name; between two plugins, the first one keeps it.
+- **As many as you want.** Players get the list of names when they join, and each picture only the first time it shows on their screen.
+- `AddEmojis` returns how many it found and creates the folder if it is missing. Call it again to follow what changed in the folder. `AddEmoji` returns
+  `false` when a file is over 64 KB or missing, and the server console says why. They go away with the plugin.
+- A picture over 256 pixels, or a damaged one, shows as its name (`:pepe:`) in the chat.
+- They work in what players write, in every tab, and in the `.Text` of a `PluginChat`; a plain `Reply( player, "gg :pepe:" )` shows the code as typed.
+  A Vanilla server's chat has no emojis.
 
 ### Buttons, keys and menus
 

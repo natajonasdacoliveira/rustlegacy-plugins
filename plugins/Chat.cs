@@ -2,6 +2,9 @@
 // and BlockedSystem. A player gets the tag of the first group of the list they are in (admins: the "admin" tag).
 // Admins: /mute <player> [minutes] (60 by default), /unmute <player>. A muted player's lines do not go out, they are
 // told for how long.
+// The server's own emojis: put pictures in plugins/emojis/ (png, jpg, webp, gif), "pepe.png" is :pepe: in the chat, in its
+// suggestions and in its emoji list. As many as you want: each one is only sent to who sees it. 64 KB and 256 pixels a side at
+// most, 64 x 64 is enough. The folder is read again every 10 seconds, no restart needed.
 // Install: copy this file into the server's data folder, plugins/Chat.cs. Settings: plugins/config/Chat.json (Tags:
 // group, text, colour, icon and its tooltip, in order: Icon is a Material icon name, "star", or an https image from Imgur, Discord or
 // GitHub; admins without one get the game's shield. BannedWords: replaced by stars, whatever their case).
@@ -47,6 +50,8 @@ public class Chat : RustPlugin
 		AddCommand( "unmute", OnUnmute, "Let a muted player talk again", true, "<player>" );
 		foreach ( var p in Players ) Tag( p );
 		Every( 30f, () => { foreach ( var p in Players ) Tag( p ); } );   // a player put in a group gets their tag
+		AddEmojis( "emojis" );
+		Every( 10f, () => AddEmojis( "emojis" ) );
 	}
 
 	public override void OnPlayerConnected( RustPlayer player ) => Tag( player );

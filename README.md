@@ -337,6 +337,13 @@ Places where nobody fights, builds or meets animals. Whoever attacks a player is
 <tr>
 <td width="50%" valign="top">
 <a href="plugins/Clans.cs"><img src=".github/assets/screenshots/Clans.jpg" alt="Clans"></a>
+<td valign="top">
+<a href="plugins/OfflineRaid.cs"><img src=".github/assets/screenshots/OfflineRaid.jpg" alt="OfflineRaid"></a>
+
+### 🛡️ [OfflineRaid](plugins/OfflineRaid.cs)
+Bases take no damage once their owners have all been gone for 15 minutes. Leaving in the middle of a raid does not stop it.<br>
+<code>/offline</code>
+</td>
 
 ### 🛡️ [Clans](plugins/Clans.cs)
 Create a clan with its own tag and color, shared doors and no friendly fire. Gather and fight to level it up, choose allies, declare war.<br>

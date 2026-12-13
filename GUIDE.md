@@ -117,7 +117,7 @@ Each player can change these keys in the s&box key bindings. The chat commands b
 | --- | --- |
 | **Mini-games** | [Arena](#arena), [Duel](#duel), [CaptureTheFlag](#capturetheflag), [BattleRoyale](#battleroyale), [Horde](#horde), [PropHunt](#prophunt), [Race](#race), [KingOfTheHill](#kingofthehill), 🆕 [FloorIsLava](#floorislava), 🆕 [Infection](#infection), 🆕 [AnimalHunt](#animalhunt), 🆕 [RaidTraining](#raidtraining), 🆕 [TTT](#ttt), 🆕 [Murder](#murder), 🆕 [CatamountLeague](#catamountleague), 🆕 [Party](#party), 🆕 [Parkour](#parkour) |
 | **Money and rewards** | [Economy](#economy), [Casino](#casino), [Cases](#cases), [Quests](#quests), [Levels](#levels), [Bounty](#bounty), [ChatGames](#chatgames), [Kits](#kits), [Recycler](#recycler), [Outpost](#outpost) |
-| **PvP and raids** | [KillFeed](#killfeed), [Karma](#karma), [RaidBlock](#raidblock), [WipeBlock](#wipeblock), [SafeZones](#safezones) |
+| **PvP and raids** | [KillFeed](#killfeed), [Karma](#karma), [RaidBlock](#raidblock), [WipeBlock](#wipeblock), [SafeZones](#safezones), [OfflineRaid](#offlineraid) |
 | **Bases and community** | [Clans](#clans), [Home](#home), [Backpack](#backpack), [AutoDoors](#autodoors), [BaseLights](#baselights), [Teleporter](#teleporter), [Remover](#remover), [Votes](#votes), 🆕 [AutoSplitter](#autosplitter), 🆕 [Spray](#spray) |
 | **World, events and items** | [Airdrop](#airdrop), [Meteor](#meteor), [AlphaWolf](#alphawolf), [Presents](#presents), [Survival](#survival), [Legendary](#legendary), [AK47](#ak47), [Rally](#rally), [NoMobs](#nomobs), [ClearSky](#clearsky), [NoGrass](#nograss), 🆕 [Skinner](#skinner), 🆕 [Dungeon](#dungeon), 🆕 [Archipelago](#archipelago) |
 | **Running the server** | [ServerInfo](#serverinfo), [Groups](#groups), [Chat](#chat), [Jail](#jail), [Give](#give), [Creative](#creative), [ReservedSlots](#reservedslots), [WipeTimer](#wipetimer), [Stations](#stations), 🆕 [MapMaker](#mapmaker) |
@@ -1104,6 +1104,28 @@ Other plugins ask `CallPlugin( "Clans", "same", idA, idB )` (`"yes"` or `"no"`) 
 (the tag, or `""`).
 
 | Command | Who | Does |
+### OfflineRaid
+
+[OfflineRaid.cs](https://rustlegacy.io/plugins/OfflineRaid.cs): no raid while nobody is home. Once the owners of a base have all been
+gone for 15 minutes, its walls, its doors and everything placed on it take no damage. Storage boxes and Wood Shelters are safe anywhere;
+a barricade, a gateway or a bag alone on the ground is not. The owners are who built the base and the guests of their doors, with their
+team and their clan ([Clans](#clans)): one of them online, and the base can be raided.
+
+Leaving does not stop a raid: a base hit by an explosive, or that lost a piece, stays open until 15 minutes after the last hit. The
+raider gets a short message, and a charge that would do nothing stays in their inventory. The times are kept through a restart of the
+server. The bases of the AI survivors are never protected.
+
+Settings, in `plugins/config/OfflineRaid.json`:
+
+- `OfflineMinutes`: minutes after the last owner left before the base is protected (15).
+- `FightMinutes`: minutes a base stays open after the last hit of a raid (15).
+- `DamagePercent`: the part of the damage a protected base still takes, from 0 (none, by default) to 100.
+- `RaidHoursOn`, `RaidFromHour`, `RaidToHour` (UTC): no base is protected during these hours. Off by default.
+
+| Command | Who | Does |
+| --- | --- | --- |
+| `/offline` | everyone | Is the base you look at protected? Its owners and the admins also see why not |
+
 | --- | --- | --- |
 | `/clan` | everyone | Create a clan, answer an invitation, or manage yours |
 | `/clan top` | everyone | The clans with the most kills |

@@ -85,17 +85,6 @@ public class Home : RustPlugin
 		}
 	}
 
-	/// <summary>This place is in someone else's base: a home there would lead back behind its locked doors. The floor alone counts, also from on top
-	/// of a box or a bed, and when it was built over the place.</summary>
-	bool Trespassing( RustPlayer p, Vector3 at )
-	{
-		var hit = RoomTrace.RunIn( Scene.Trace.Ray( at + Vector3.Up * 60f, at + Vector3.Down * 120f ).WithTag( "structure" ), 0 );
-		if ( !hit.Hit || hit.GameObject == null ) return false;
-		var piece = hit.GameObject.Components.GetInAncestorsOrSelf<StructurePiece>();
-		var owner = piece != null ? OwnerOf( piece.GameObject ) : "";
-		return owner != "" && owner != p.SteamId && !TeamOf( p.SteamId ).Contains( owner ) && CallPlugin( "Clans", "same", p.SteamId, owner ) != "yes";
-	}
-
 	bool Allowed( RustPlayer p )
 	{
 		// a place of a second island is someone's closed base on this one
@@ -136,7 +125,6 @@ public class Home : RustPlugin
 		if ( $"{name} ".StartsWith( "forget " ) || $"{name} ".StartsWith( "list " ) ) { Reply( p, "Pick another name: <b>/home</b> already uses this word." ); return; }
 		var mine = HomesOf( p );
 		if ( !mine.Contains( name ) && mine.Count >= Math.Max( 1, _config.MaxHomes ) ) { Reply( p, $"No room for another home. <b>/home forget {mine[0]}</b> frees a place." ); return; }
-		if ( !IsAdmin( p ) && Trespassing( p, p.WorldPosition ) ) { Reply( p, "This base isn't yours." ); return; }
 		_data.Homes[Key( p, name )] = p.WorldPosition;
 		SaveData( _data );
 		ShowMap( p );
@@ -227,8 +215,6 @@ public class Home : RustPlugin
 		// a raid that started meanwhile (RaidBlock.cs)
 		var blocked = CallPlugin( "RaidBlock", "blocked", p.SteamId );
 		if ( blocked != null && blocked != "0" ) { Cancel( p, "A raid is under way" ); return; }
-		// they left the team since, or someone built there
-		if ( !IsAdmin( p ) && Trespassing( p, home ) ) { Cancel( p, "This base isn't yours." ); return; }
 		_leaving.Remove( p.SteamId );
 		_lastUse[p.SteamId] = RealTime.Now;
 		PlaySound( "plugin_teleport", from );

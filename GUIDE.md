@@ -343,8 +343,8 @@ how a priority queue works here: VIPs always find a slot.
 and admins) save up to 3 homes with `/sethome [name]` and go back with `/home [name]`: 10 seconds standing still with a
 countdown on screen, once every 15 minutes (admins: at once). Moving or being hurt cancels it. With several homes,
 `/home` opens a window to choose one or forget one (`/home forget <name>`); `/home list` always opens it, with a field to
-save a home where you stand. A click on a home on the map (G) goes there. A wipe clears the homes, and one that is now
-inside someone else's base is refused. With [RaidBlock](#raidblock), no `/home` during a raid. Everyone else
+save a home where you stand. A click on a home on the map (G) goes there. A wipe clears the homes. One can be saved
+in anyone's base, once inside. With [RaidBlock](#raidblock), no `/home` during a raid. Everyone else
 is told it is a VIP perk. The numbers are in `plugins/config/Home.json`.
 
 ### Groups

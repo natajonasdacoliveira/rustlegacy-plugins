@@ -162,6 +162,8 @@ public class Stations : RustPlugin
 	readonly Dictionary<int, GameObject> _props = new Dictionary<int, GameObject>();
 	readonly Dictionary<int, GameObject> _veils = new Dictionary<int, GameObject>();
 	readonly Dictionary<int, PluginZone> _zones = new Dictionary<int, PluginZone>();
+	/// <summary>Two players of a match → RealTime from which a win between them counts again.</summary>
+	readonly Dictionary<string, float> _rated = new Dictionary<string, float>();
 	readonly Dictionary<string, StationsWalker> _walkers = new Dictionary<string, StationsWalker>();
 	readonly Dictionary<string, StationsDraft> _drafts = new Dictionary<string, StationsDraft>();
 
@@ -422,6 +424,15 @@ public class Stations : RustPlugin
 		var p = FindPlayer( best );
 		var match = p == null ? null : MatchIn( game, p );
 		if ( p == null || (match != null && match.Private) ) return;   // two friends in private would climb as they please
+		if ( scores.Count == 2 )
+		{
+			// nor in public: a win counts once per pair and per half hour, whoever wins (as Duel's own ranking)
+			var ids = new List<string>( scores.Keys );
+			ids.Sort();
+			var pair = $"{ids[0]} {ids[1]}";
+			if ( _rated.ContainsKey( pair ) && RealTime.Now < _rated[pair] ) return;
+			_rated[pair] = RealTime.Now + 1800f;
+		}
 		if ( !_data.Winners.ContainsKey( best ) ) _data.Winners[best] = new StationsWinner();
 		_data.Winners[best].Name = p.DisplayName.Replace( "|", "" );   // it cuts the cells of a board
 		_data.Winners[best].Wins++;

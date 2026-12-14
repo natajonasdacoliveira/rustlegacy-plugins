@@ -1031,7 +1031,7 @@ players press **E** on one.
   A config file written by an older version does not list it: it keeps these amounts.
 - The returns follow the recipes: a plugin that changes a recipe changes what it returns. Items without a recipe, or too cheap to
   give anything back, are not listed. Custom items of plugins are refused.
-- Ammo loaded in a weapon is given back. Its mods are lost, and the window says so first.
+- It does not take ammo. What is loaded in a weapon is given back. Its mods are lost, and the window says so first.
 - What does not fit in the inventory lies in a bag at the player's feet for 10 minutes.
 - `plugins/config/Recycler.json`: `Share` (0.5), `WornShare` (0.5), `Paper`, `Refused` (item names), `Reach`, `Model`, `Tint`. The places are
   in `plugins/data/Recycler.json`.
@@ -1198,7 +1198,7 @@ inventory screen or `/backpack`. The `backpack.large` permission gives 24 slots,
 eats what is already inside.
 
 When its owner dies, awake or asleep, what it holds falls in a second bag with theirs, for 30 minutes (`DropOnDeath`,
-`BagMinutes`). It does not open during a raid block (RaidBlock) nor in a mini-game. `BannedItems` lists what cannot go in.
+`BagMinutes`). It does not open during a raid block (RaidBlock), which closes it, nor in a mini-game. `BannedItems` lists what cannot go in.
 `ShowOnBack` puts a small bag on the back of players who carry something in theirs.
 
 **A wipe of the world empties every backpack** (`ClearOnWipe`, on by default; lobbies keep them). Settings are in
@@ -2703,6 +2703,7 @@ Give( player, "Golden M4" );
 | `UseLabel` | Objects you place only: an action in the use menu (E), `"Open shop"`. Choosing it calls `OnDeployableUse` |
 | `Light`, `LightRadius` | Objects you place: once placed it lights the place around it, `"#ffb347"` (a lantern), within `LightRadius` meters (6 by default, 1 to 30). Every player sees it, also after the world is loaded again. On head armor (`Base = "Leather Helmet"`): a lamp its wearer switches with the flashlight key, as [Headlamp](#headlamp) |
 | `Zoom` | Right click zooms to that field of view in degrees, whatever the base (binoculars from a flare: `Zoom = 15`; the right click then zooms instead of throwing the flare). The item hides while zoomed in |
+| `Teaches` | On a blueprint (`Base = "M4 Blueprint"`): the custom item, by its id, whose `DefineRecipe` recipe it teaches when studied. Without it the copy teaches its base's |
 | `ViewModel`, `WorldModel`, `Sequences`, `Sight`, `Muzzle`, `ViewOffset`, `ViewAngles`, `Sounds` | A weapon or tool with its own model: see **Your own weapon model** below |
 
 **Materials.** A `Material` fits any weapon, tool or armor, with nothing to paint: it is drawn on the model itself, at the same scale on
@@ -2723,6 +2724,9 @@ you as you see it in hand.
 | `"nightsky"` | `#7a6cff` | Stars and clouds deep inside: they slide behind the surface as it turns. Glows |
 | `"radioactive"` | `#8dff3a` | Slime in the grooves, breathing and bubbling. Glows |
 | `"molten"` | `#ff6a1e` | Black rock over lava that flows in its cracks. Glows |
+
+`"legacy"` is apart: it paints nothing. It is for a weapon with a model of its own from the s&box cloud, whose shiny modern materials stand out beside
+the game's guns: its own textures, a little muted, are drawn by the shader the game's guns use.
 
 The ones that glow are seen at night without a torch, by the others too. The rest only follow the light around them: nearly black at night. A
 `"molten"` or `"radioactive"` gun flares up at each shot, in first person.
@@ -2788,7 +2792,7 @@ it can show any model in hand, with its own animations, arms and sounds:
 | --- | --- |
 | `ViewModel` | The model in first person, arms included: a model package of the s&box cloud (pinned like any package), a model path of the game or of a Workshop addon, or a `mount://` path. Nothing shows in hand until it is loaded |
 | `WorldModel` | The model the others see in its hand |
-| `Sequences` | Its animations by role, `deploy`, `idle`, `fire`, `reload`, and `aim` / `aimfire` played while aiming (right click) → the model's own animation names. `deploy` and `reload` are played to last the weapon's `DeployTime` and `ReloadTime` (give them the animations' own lengths to keep their speed: 2.07 s and 5.8 s on the AK-47). A role left out moves the model the game's own way |
+| `Sequences` | Its animations by role, `deploy`, `idle`, `fire`, `reload`, and `aim` / `aimfire` played while aiming (right click) → the model's own animation names (the console lists them when one is not found). `fire2` and `fire3` are played in turn with `fire`, `dryfire` when the trigger is pulled on an empty magazine. `deploy` and `reload` are played to last the weapon's `DeployTime` and `ReloadTime` (give them the animations' own lengths to keep their speed: 2.07 s and 5.8 s on the AK-47). A role left out moves the model the game's own way |
 | `ViewOffset`, `ViewAngles` | Where the model sits in front of the eye when not aiming, `"x,y,z"` in inches (forward, left, up) and `"pitch,yaw,roll"`. Running turns it down and inward on its own |
 | `WorldOffset`, `WorldAngles`, `WorldScale` | The held model on the hand the others see: offset, turn and scale. A model of another game is often bigger and lies along another axis than Legacy's (Rust's AK-47: `WorldOffset = "-0.9,3,0"`, `WorldAngles = "0,100,-90"`, `WorldScale = 0.42f`). On the hand, Legacy's guns point along +y with their top towards -x, the pistol grip at the hand: `"0,90,-90"` turns a model whose barrel is +x and top +z (most Source models) that way, then the offset (x: down, y: forward, in inches) puts its grip in the right hand and its handguard on the left, and the middle angle tilts the barrel up |
 | `Sight` | `"bone x,y,z"`: where the eye goes when aiming, a point in the model's own coordinates (as it is modeled, the weapon along +x), behind the rear sight on the line to the front sight; the point then follows that bone's animation. Aiming brings it on the eye, centered and straight |
@@ -2942,6 +2946,7 @@ var guard = SpawnBot( "Gate Guard", position, yaw: 90f );
 | `SeatPlayer( player, car )` | Puts a player at the wheel of a stopped, empty car, wherever they are on the same map (`CanEnterVehicle` still decides). Works at once on a car you just spawned. `false`: not possible now (it moves, or lies on its side): try again later |
 | `DriveBot( bot, car )` | Puts an NPC at the wheel of an empty car; a `null` car takes it out. `car.DriveTo( point, next, pace )` sends it there, slowing for the turn to `next` (`pace`: share of the top speed, 1), `car.StopDriving()` stops it. No fuel burnt. Remove the NPC with its car |
 | `EquipBot( bot, kit )` | Replaces all it carries with a new kit (`Dictionary<string, int>`) |
+| `DefineBotKit( name, weapon, armor, weight )` | Not an NPC: a kit for the island's own bots (`rl_bots`), so that a custom gun is met and taken. `weapon`: its shown name; `armor`: `"Cloth"`, `"Leather"`, `"Kevlar"` or empty; `weight`: its chance beside the game's kits (the M4's has 1, the MP5A4's 2, the Pipe Shotgun's 28), lower with few players. The bot carries the gun but fires its base |
 
 ![A Soldier and a Pilot](https://raw.githubusercontent.com/rustlegacyio/rustlegacy-plugins/main/.github/assets/npc_bodies.jpg)
 

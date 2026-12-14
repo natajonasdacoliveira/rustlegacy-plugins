@@ -234,6 +234,7 @@ public class RaidBlock : RustPlugin
 		foreach ( var p in Players )
 		{
 			if ( RoomOf( p ) != null || Meters( p.WorldPosition, raid.Position ) > _config.Radius ) continue;
+			if ( Blocked( p.SteamId ) <= 0 ) CloseBox( p );   // a backpack (Backpack.cs) opened just before would stay open through the raid
 			if ( !_until.ContainsKey( p.SteamId ) || _until[p.SteamId] < raid.Until ) _until[p.SteamId] = raid.Until;
 			Plaque( p );
 		}

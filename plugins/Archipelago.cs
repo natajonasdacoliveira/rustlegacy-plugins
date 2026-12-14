@@ -1170,7 +1170,7 @@ public class Archipelago : RustPlugin
 	/// <param name="address">What they typed so far; "": the room of this world.</param>
 	void Connection( RustPlayer p, string address, string slot )
 	{
-		var text = _state != null ? $"This world plays the slot <b>{Plain( _room.Slot )}</b> on {Plain( _room.Address )}."
+		var text = _state != null ? $"This world plays the slot <b>{Plain( _room.Slot )}</b>{(IsAdmin( p ) ? $" on {Plain( _room.Address )}" : "")}."
 			: "Which room does this world play? Its address is on the room's page, the slot name is the one in your YAML file. The world must be <b>new</b>. First time? The guide is on <b>github.com/rustlegacyio/rustlegacy-archipelago</b>";
 		if ( _refusal != "" ) text = _state != null ? $"<b>{Plain( _refusal )}</b>\n{text}" : $"<b>{Plain( _refusal )}</b>";
 		else if ( _room != null && !ApOnline ) text = $"<b>Connecting...</b>\n{text}";

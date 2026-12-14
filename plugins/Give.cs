@@ -82,6 +82,7 @@ public class Give : RustPlugin
 		var name = string.Join( " ", words );
 		var item = ItemVariants.Find( name );   // a plugin's item first
 		if ( item == null ) item = ItemDatabase.Find( name );
+		if ( item != null && item.IsTransient && !IsAdmin( p ) ) item = null;   // the admins' own (Uber, Invisible), which the menu leaves out
 		if ( item == null ) { Reply( p, $"No item called <b>{name}</b>. /give opens the list." ); return; }
 		if ( stacked ) amount = item.MaxStack;
 		amount = Math.Clamp( amount, 1, _config.MaxAmount );

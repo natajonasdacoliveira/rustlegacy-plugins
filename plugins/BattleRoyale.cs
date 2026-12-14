@@ -777,7 +777,7 @@ public class BattleRoyale : RustPlugin
 
 	/// <summary>The island's ground, dry, and not the road, which has no collision.</summary>
 	bool OnLand( BrMatch m, SceneTraceResult hit ) =>
-		hit.Hit && hit.Component is Terrain && Waters.IsDry( Scene, hit.EndPosition, 20f, m.Room.Id ) && !(FlatGrass.OnLegacyIsland && RoadFootprint.Contains( hit.EndPosition.x, hit.EndPosition.y ));
+		hit.Hit && hit.Component is Terrain && Waters.IsDry( Scene, hit.EndPosition, 20f, m.Room.Id ) && !RoadFootprint.Contains( hit.EndPosition.x, hit.EndPosition.y );
 
 	/// <summary>Where a box of this size, around this point, stands on the lowest ground under it: the open ground of the island everywhere, that rises by
 	/// that many meters at most, and no tree, rock, wall or thing already built in it. Null: not here.</summary>

@@ -2,7 +2,7 @@
 // half its condition) or partly used. E on the machine, or /recycle next to it. A weapon can be paid in Paper instead.
 // Admins: look at the ground and type /recycler add; /recycler remove takes away the nearest one (10 m).
 // The returns come from the game's own recipes, so a plugin that changes a recipe changes what it returns.
-// Ammo loaded in a weapon is given back. The mods on it are lost: "All" never touches a weapon with mods.
+// It does not take ammo, but gives back what is loaded in a weapon. The mods on it are lost: "All" never touches a weapon with mods.
 // It shows props of the plugin API: SpawnProp, SetPropUse, SetPropSign, RecipeOf.
 // Install: copy this file into the server's data folder, plugins/Recycler.cs. Settings: plugins/config/Recycler.json.
 // Script engine rules: test objects with != null, no static fields that change, callbacks with one parameter at most.
@@ -170,6 +170,8 @@ public class Recycler : RustPlugin
 		var list = new List<RecyclerReturn>();
 		// a plugin's custom item is not worth its base item
 		if ( stack.IsEmpty || stack.Variant != 0 || stack.Definition == null || _config.Refused.Contains( stack.Definition.Title ) ) return list;
+		// the Outpost sells 30 rounds of 556 for 50 Metal Fragments: taken apart they gave 30 back and 60 Gunpowder, without end
+		if ( stack.Definition.Kind == ItemKind.Ammo ) return list;
 		var recipe = RecipeOf( stack.Definition.Title );
 		if ( recipe == null ) return list;
 		var share = _config.Share * (Worn( stack ) ? _config.WornShare : 1f) / Math.Max( 1, recipe.Amount );

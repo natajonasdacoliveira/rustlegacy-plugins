@@ -159,6 +159,8 @@ public class PropHuntMatch
 	/// <summary>The real ones of what people hide as, and their models, the common ones more often.</summary>
 	public List<GameObject> Decoys { get; set; } = new List<GameObject>();
 	public List<string> Kinds { get; set; } = new List<string>();
+	/// <summary>The outlines of the props that won the round (Reveal).</summary>
+	public List<string> Glows { get; set; } = new List<string>();
 	/// <summary>"" (waits for players), "hide", "hunt" or "break" (between two rounds).</summary>
 	public string State { get; set; } = "";
 	public int Round { get; set; }
@@ -710,6 +712,7 @@ public class PropHunt : RustPlugin
 		f.Body = m.Room.SpawnBot( f.Bot, Spot( m ), Game.Random.Float( 0f, 360f ) );
 		if ( f.Body == null ) return;
 		f.Body.Home = m.Center;
+		f.Body.Field = m.Room.FindZone( "field" );   // the wall only stops players
 		f.Body.GoTo = f.Body.WorldPosition;
 		// its side sees it as one of theirs, and has no hit marker on it
 		if ( f.Hunter ) m.Hunters.Add( f.Body );
@@ -957,16 +960,20 @@ public class PropHunt : RustPlugin
 		if ( f.P != null && m.State == "hunt" ) SetHud( f.P, "noise", new PluginHudBlock { X = 50, Y = 9, Look = "pill", Icon = "volume_up", IconSize = 20, Row = true, Color = Accent, Text = "You make a noise in <b>{time}</b>", Countdown = Math.Max( 1f, f.TauntAt - RealTime.Now ) } );
 	}
 
-	/// <summary>Between two rounds, everyone sees where those still hidden were.</summary>
+	/// <summary>Between two rounds, everyone sees through the walls those still hidden: the winners, themselves included.</summary>
 	void Reveal( PropHuntMatch m, bool show )
 	{
-		foreach ( var p in m.Room.Players.Concat( m.Room.Watchers ).ToList() )
-			foreach ( var f in All( m ) )
-			{
-				var id = $"prop {NameOf( f )}";
-				if ( show && !f.Hunter && Alive( f ) && f.P != p ) SetGlow( p, id, BodyOf( f ), new PluginGlow { Color = Accent, Fill = 0.25f, Width = 0.35f, ThroughWalls = true } );
-				else RemoveGlow( p, id );
-			}
+		// of everyone: some left the match or stopped watching meanwhile
+		foreach ( var p in Players.ToList() ) foreach ( var id in m.Glows ) RemoveGlow( p, id );
+		m.Glows.Clear();
+		if ( !show ) return;
+		foreach ( var f in All( m ) )
+		{
+			if ( f.Hunter || !Alive( f ) ) continue;
+			var id = $"won {m.Id} {(f.P != null ? f.P.SteamId : f.Bot)}";
+			m.Glows.Add( id );
+			foreach ( var p in m.Room.Players.Concat( m.Room.Watchers ).ToList() ) SetGlow( p, id, BodyOf( f ), new PluginGlow { Color = Accent, Fill = 0.25f, Width = 0.35f, ThroughWalls = true } );
+		}
 	}
 
 	/// <summary>The card on the right, with their own team for who plays. <paramref name="f"/>: null for who came to watch, who reads no name.</summary>
@@ -1075,6 +1082,7 @@ public class PropHunt : RustPlugin
 	void Close( PropHuntMatch m )
 	{
 		_matches.Remove( m );
+		Reveal( m, false );
 		if ( m.Room != null ) m.Room.Close();
 	}
 

@@ -617,6 +617,7 @@ public class Duel : RustPlugin
 		zone.Solid = "both";
 		zone.NoRadiation = true;
 		room.WatchFly = zone;
+		if ( b == null ) _bots[match.Id].Field = zone;   // the wall only stops players
 		Shield( room, spot.A, spot.B );
 		Shield( room, spot.B, spot.A );
 		if ( spot.Bare ) Barricade( room, spot );

@@ -569,7 +569,13 @@ public class Infection : RustPlugin
 		Turn( m, f, by );
 		if ( f.P != null ) { if ( body != null ) Equip( m, f ); return; }   // dead: OnPlayerRespawned does it
 		RemoveBot( f.Body );
-		f.Mob = m.Room.SpawnMob( ZombieOf( m ).Name, body != null ? body.WorldPosition + Vector3.Up * 10f : FarSpot( m ) );
+		PutMob( m, f, body != null ? body.WorldPosition + Vector3.Up * 10f : FarSpot( m ) );
+	}
+
+	void PutMob( InfectionMatch m, InfectionPlayer f, Vector3 at )
+	{
+		f.Mob = m.Room.SpawnMob( ZombieOf( m ).Name, at );
+		if ( f.Mob != null ) f.Mob.Field = m.Field;   // the wall only stops players
 	}
 
 	/// <summary>One more zombie. <paramref name="by"/>: who hit them, null: nobody.</summary>
@@ -625,12 +631,11 @@ public class Infection : RustPlugin
 			if ( f.Mob != null ) { f.Mob = null; f.NextAt = RealTime.Now + _config.RespawnSeconds; }
 			else if ( RealTime.Now >= f.NextAt )
 			{
-				f.Mob = m.Room.SpawnMob( ZombieOf( m ).Name, FarSpot( m ) );
+				PutMob( m, f, FarSpot( m ) );
 				f.Closest = float.MaxValue;
 			}
 			return;
 		}
-		if ( !m.Field.Contains( f.Mob.WorldPosition ) ) f.Mob.WorldPosition = FarSpot( m );
 		var prey = Nearest( m, false, f.Mob.WorldPosition );
 		// a mob finds no way round a big building and walks up and down behind its wall for good
 		var away = prey == null ? 0f : prey.WorldPosition.Distance( f.Mob.WorldPosition );

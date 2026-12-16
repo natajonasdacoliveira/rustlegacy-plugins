@@ -1396,7 +1396,19 @@ public class Arena : RustPlugin
 			Notify( victim, new PluginNotice { Id = "back", Title = "No resistance left", Text = "You start again somewhere else", Icon = "shield", Color = "#ff9030", Seconds = 4f } );
 			return false;
 		}
-		return attacker == "" || attacker == victim.SteamId ? null : !SameTeam( m, attacker, victim.SteamId );
+		if ( attacker == "" || attacker == victim.SteamId ) return null;
+		if ( SameTeam( m, attacker, victim.SteamId ) ) return false;
+		if ( !Grazes( m, info ) ) return true;
+		victim.TakeDamage( Mortal( info ) );
+		return false;
+	}
+
+	/// <summary>gungame: the Pick Axe kills in one blow, whatever the health and the armor. A lighter blow comes again as a deadly one.</summary>
+	bool Grazes( ArenaMatch m, RustLegacy.DamageInfo info ) => m.Mode == "gungame" && info.Weapon == _config.GunGameKnife && info.Amount < 1000000f;
+	RustLegacy.DamageInfo Mortal( RustLegacy.DamageInfo info )
+	{
+		info.Amount = 1000000f;
+		return info;
 	}
 
 	public override bool? CanDamageBot( HostileBot bot, RustLegacy.DamageInfo info )
@@ -1405,6 +1417,11 @@ public class Arena : RustPlugin
 		if ( m == null ) return null;
 		var attacker = IdOf( m, info.Attacker );
 		var may = attacker != "" && !Protected( m, bot.PluginName ) && !SameTeam( m, attacker, bot.PluginName );
+		if ( may && Grazes( m, info ) )
+		{
+			bot.TakeDamage( Mortal( info ) );
+			return false;
+		}
 		if ( !may || m.Mode != "points" || !Hit( m, bot.PluginName, attacker, info, bot.Health, BotArmor( info.Type ) ) ) return may;
 		var name = bot.PluginName;
 		Fell( m, name, attacker, info, bot.WorldPosition );

@@ -1,6 +1,6 @@
 // AnimalHunt: half of you are animals, seen from behind, the others hunt them with a rifle. /animalhunt to play.
 // Wolf, bear, boar, stag, chicken or rabbit: every one of them bites. Real animals of the same kinds, that hurt nobody, walk the field with them;
-// a hunter who kills one of those loses health.
+// a hunter loses health each time they hit one of those.
 // One life a round: who falls watches until the next one, then the two sides swap. The hunters win a round when no beast is left, the beasts
 // when no hunter is left or when the time runs out.
 // Who plays alone is the beast of every round, against bots, which take them for a real animal until they run, bite or come near. Bots only ever
@@ -46,17 +46,18 @@ public class AnimalHuntConfig
 	/// <summary>Even, so that each side hunts as often as the other.</summary>
 	public int Rounds { get; set; } = 4;
 	public float RoundMinutes { get; set; } = 3f;
-	/// <summary>Given out in turn to the players of the beasts' side: the smaller, the weaker the bite. One bullet of the rifle takes 60 to 65.</summary>
+	/// <summary>Given out in turn to the players of the beasts' side: the smaller, the weaker the bite. One bullet of the rifle takes 60 to 65, a blow of the
+	/// hatchet 25: either kills the rabbit. Who plays alone has twice that health.</summary>
 	public List<AnimalHuntBeast> Disguises { get; set; } = new List<AnimalHuntBeast>
 	{
 		new AnimalHuntBeast { Creature = "Wolf", Health = 125f, Damage = 25f, Speed = 1.2f }, new AnimalHuntBeast { Creature = "Stag", Health = 125f, Damage = 25f, Speed = 1.25f },
 		new AnimalHuntBeast { Creature = "Chicken", Health = 80f, Damage = 20f, Speed = 1.1f }, new AnimalHuntBeast { Creature = "Bear", Health = 250f, Damage = 40f, Speed = 0.95f },
-		new AnimalHuntBeast { Creature = "Rabbit", Health = 80f, Damage = 20f, Speed = 1.2f }, new AnimalHuntBeast { Creature = "Boar", Health = 180f, Damage = 30f, Speed = 1.05f },
+		new AnimalHuntBeast { Creature = "Rabbit", Health = 25f, Damage = 20f, Speed = 1.2f }, new AnimalHuntBeast { Creature = "Boar", Health = 180f, Damage = 30f, Speed = 1.05f },
 	};
 	/// <summary>Real animals of those kinds on the field, 30 at most (60 in all the matches together); 0: none.</summary>
 	public int Decoys { get; set; } = 18;
-	/// <summary>Health a hunter loses for killing one of them.</summary>
-	public float WrongKill { get; set; } = 20f;
+	/// <summary>Health a hunter loses each time they hit one of them.</summary>
+	public float WrongHit { get; set; } = 15f;
 	/// <summary>What a hunter has, the first one in hand. The ammunition never runs out.</summary>
 	public List<AnimalHuntItem> Kit { get; set; } = new List<AnimalHuntItem>
 	{
@@ -74,6 +75,8 @@ public class AnimalHuntPlayer
 	public bool Out { get; set; }
 	public int Kills { get; set; }
 	public int Outside { get; set; }
+	/// <summary>RealTime of the last hit on a real animal: the pellets of one shot cost once.</summary>
+	public float WrongAt { get; set; } = -1f;
 	/// <summary>Where they were a second ago, and the RealTime until which the bots know what they are.</summary>
 	public Vector3 Last { get; set; }
 	public float KnownUntil { get; set; }
@@ -110,6 +113,8 @@ public class AnimalHuntMatch
 	/// <summary>The real animals of this round, and where those of each disguise started.</summary>
 	public List<Animal> Herd { get; set; } = new List<Animal>();
 	public Dictionary<int, Vector3> Herds { get; set; } = new Dictionary<int, Vector3>();
+	/// <summary>The outlines of the beasts that won the round (Reveal).</summary>
+	public List<string> Glows { get; set; } = new List<string>();
 	/// <summary>The disguise that the first beast of the match gets.</summary>
 	public int First { get; set; }
 	/// <summary>RealTime some of the animals take fright of nothing.</summary>
@@ -161,7 +166,7 @@ public class AnimalHunt : RustPlugin
 		_config.Radius = Math.Clamp( _config.Radius, 20f, 150f );
 		if ( _config.Disguises.Count == 0 ) _config.Disguises.Add( new AnimalHuntBeast() );
 		_config.Decoys = Math.Clamp( _config.Decoys, 0, 30 );
-		_config.WrongKill = Math.Clamp( _config.WrongKill, 0f, 100f );
+		_config.WrongHit = Math.Clamp( _config.WrongHit, 0f, 100f );
 		foreach ( var kind in _config.Disguises )
 		{
 			// the small ones and the heavy ones flee faster than on the island: closer to a player in their skin
@@ -430,7 +435,7 @@ public class AnimalHunt : RustPlugin
 			return;
 		}
 		m.Room.SetSky( null );
-		m.Room.SetGrass( true );   // the beasts hide in it: the same for everyone
+		m.Room.SetGrass( false );   // a rabbit cannot be seen in it
 		m.Room.NoWear = true;
 		m.Room.EndlessAmmo = true;
 		m.Hunters = m.Room.AddTeam( "Hunters", "#4da6ff" );
@@ -475,6 +480,7 @@ public class AnimalHunt : RustPlugin
 	{
 		m.Round++;
 		m.State = "play";
+		Reveal( m, false );
 		m.Until = RealTime.Now + m.Length * 60f;
 		m.Yaw = Game.Random.Float( 0f, 360f );
 		PutHerd( m );
@@ -495,7 +501,7 @@ public class AnimalHunt : RustPlugin
 			}
 			var beast = _config.Disguises[f.Beast].Creature.ToLower();
 			var how = m.Herd.Count == 0 ? "Left click to bite. Kill the hunters, or outlast them" : m.Solo ? "Left click to bite. Bots take you for a real animal until you run, bite or come near" : "Left click to bite. The other animals are real: act like them";
-			var hunt = m.Herd.Count == 0 ? "Kill every beast before the time runs out" : _config.WrongKill > 0f ? $"Some of the animals are players: kill them. A real one costs you {_config.WrongKill:0} health" : "Some of the animals are players: kill them";
+			var hunt = m.Herd.Count == 0 ? "Kill every beast before the time runs out" : _config.WrongHit > 0f ? $"Some of the animals are players: kill them. Hitting a real one costs you {_config.WrongHit:0} health" : "Some of the animals are players: kill them";
 			Notify( f.P, new PluginNotice { Id = "hunt", Style = "banner", Place = "top", Title = IsBeast( m, f ) ? $"You are a {beast}" : "You are a hunter", Text = IsBeast( m, f ) ? how : hunt, Icon = IsBeast( m, f ) ? "pets" : "my_location", Color = Accent, Seconds = 7f, Sound = "plugin_start" } );
 		}
 	}
@@ -546,35 +552,33 @@ public class AnimalHunt : RustPlugin
 			if ( !m.Herds.ContainsKey( kind ) ) continue;
 			var spot = m.Room.FreeSpot( m.Herds[kind], 8f );
 			var born = m.Room.SpawnMob( DecoyOf( _config.Disguises[kind] ), (spot == null ? m.Herds[kind] : spot.Value) + Vector3.Up * 10f );
-			if ( born != null ) m.Herd.Add( born );
+			if ( born == null ) continue;
+			born.Field = m.Field;   // the wall only stops players
+			m.Herd.Add( born );
 		}
 	}
 
-	/// <summary>Every second: the wall only stops players, so an animal past it is frightened back in. And now and then some of them run from nothing: who runs
-	/// is not always a player.</summary>
+	/// <summary>Every second: now and then some of them run from nothing, so that who runs is not always a player.</summary>
 	void LeadHerd( AnimalHuntMatch m )
 	{
 		for ( var i = m.Herd.Count - 1; i >= 0; i-- ) if ( !Lives( m.Herd[i] ) ) m.Herd.RemoveAt( i );
-		foreach ( var a in m.Herd )
-		{
-			var off = (a.WorldPosition - m.Center).WithZ( 0f );
-			if ( off.Length > (_config.Radius - 4f) * M ) Animal.HearDanger( a.GameObject, a.WorldPosition + off.Normal * 2f * M, 3f );
-		}
 		if ( m.Herd.Count == 0 || RealTime.Now < m.FrightAt ) return;
 		m.FrightAt = RealTime.Now + Game.Random.Float( 8f, 16f );
 		var first = m.Herd[Game.Random.Int( 0, m.Herd.Count - 1 )];
 		Animal.HearDanger( first.GameObject, first.WorldPosition + Rotation.FromYaw( Game.Random.Float( 0f, 360f ) ).Forward * 2f * M, 8f );
 	}
 
-	/// <summary>A hunter who took a real animal for a player pays for it.</summary>
-	public override void OnAnimalKilled( string kind, string species, Vector3 position, RustPlayer killer, RustLegacy.DamageInfo info )
+	/// <summary>A hunter who takes a real animal for a player pays for every hit, not only for the last one.</summary>
+	public override void OnAnimalDamaged( Animal animal, RustPlayer attacker, RustLegacy.DamageInfo info )
 	{
-		if ( killer == null ) return;
-		var m = MatchOf( killer );
-		if ( m == null || m.State != "play" || _config.WrongKill <= 0f || !species.StartsWith( "Calm " ) ) return;
-		if ( IsBeast( m, m.In[killer.SteamId] ) || killer.IsDead ) return;
-		Notify( killer, new PluginNotice { Id = "wrong", Title = $"A real {species.Substring( 5 ).ToLower()}", Text = $"-{_config.WrongKill:0} health", Icon = "pets", Color = "#ff5040", Seconds = 4f, Sound = "plugin_lose" } );
-		killer.TakeDamage( new RustLegacy.DamageInfo( _config.WrongKill, RustLegacy.DamageType.Generic ) );
+		if ( attacker == null ) return;
+		var m = MatchOf( attacker );
+		if ( m == null || m.State != "play" || _config.WrongHit <= 0f || !m.Herd.Contains( animal ) ) return;
+		var f = m.In[attacker.SteamId];
+		if ( IsBeast( m, f ) || attacker.IsDead || RealTime.Now - f.WrongAt < 0.05f ) return;
+		f.WrongAt = RealTime.Now;
+		Notify( attacker, new PluginNotice { Id = "wrong", Title = $"A real {animal.SpeciesName.Substring( 5 ).ToLower()}", Text = $"-{_config.WrongHit:0} health", Icon = "pets", Color = "#ff5040", Seconds = 4f, Sound = "plugin_lose" } );
+		attacker.TakeDamage( new RustLegacy.DamageInfo( _config.WrongHit, RustLegacy.DamageType.Generic ) );
 	}
 
 	void SetRole( AnimalHuntMatch m, AnimalHuntPlayer f )
@@ -592,7 +596,7 @@ public class AnimalHunt : RustPlugin
 			SetBody( p, beast.Creature, beast.Health, beast.Damage, speed: beast.Speed );
 			// alone against three rifles: a wolf falls to two bullets
 			if ( m.Solo ) SetBody( p, beast.Creature, p.MaxHealth * 2f, beast.Damage, speed: beast.Speed );
-			// for their eyes alone: which animal of the herd they are, and where in the grass
+			// for their eyes alone: which animal of the herd they are
 			SetGlow( p, "me", p.GameObject, new PluginGlow { Color = Accent, Opacity = 0.7f, Width = 0.15f, ThroughWalls = true } );
 			return;
 		}
@@ -753,11 +757,28 @@ public class AnimalHunt : RustPlugin
 		m.Until = RealTime.Now + 6f;
 		var winner = beastsWin ? BeastSide( m ) : 1 - BeastSide( m );
 		m.Score[winner] = m.Score[winner] + 1;
+		if ( beastsWin ) Reveal( m, true );
 		foreach ( var p in Audience( m ) )
 		{
 			var won = !m.In.ContainsKey( p.SteamId ) || m.In[p.SteamId].Side == winner;
 			Notify( p, new PluginNotice { Id = "hunt", Style = "banner", Place = "top", Title = beastsWin ? "The beasts win the round" : "The hunters win the round", Text = !beastsWin ? "No beast is left" : Left( m, false ) == 0 ? "No hunter is left" : "They held out until the end",
 				Icon = beastsWin ? "pets" : "my_location", Color = Accent, Seconds = 5f, Sound = won ? "plugin_win" : "plugin_lose" } );
+		}
+	}
+
+	/// <summary>Between two rounds, everyone sees through the walls the beasts that are left: the winners.</summary>
+	void Reveal( AnimalHuntMatch m, bool show )
+	{
+		// of everyone: some left the match or stopped watching meanwhile
+		foreach ( var p in Players.ToList() ) foreach ( var id in m.Glows ) RemoveGlow( p, id );
+		m.Glows.Clear();
+		if ( !show ) return;
+		foreach ( var f in m.In.Values )
+		{
+			if ( !IsBeast( m, f ) || f.Out || f.P.IsDead ) continue;
+			var id = $"won {m.Id} {f.P.SteamId}";
+			m.Glows.Add( id );
+			foreach ( var p in Audience( m ) ) if ( p != f.P ) SetGlow( p, id, f.P.GameObject, new PluginGlow { Color = Accent, Fill = 0.25f, Width = 0.35f, ThroughWalls = true } );   // they have their own
 		}
 	}
 
@@ -792,6 +813,7 @@ public class AnimalHunt : RustPlugin
 	void Close( AnimalHuntMatch m )
 	{
 		_matches.Remove( m );
+		Reveal( m, false );
 		if ( m.Room != null ) m.Room.Close();
 	}
 

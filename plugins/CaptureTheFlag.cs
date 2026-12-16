@@ -1,8 +1,9 @@
 // CaptureTheFlag: Red against Blue. /ctf opens the Games window: join a match, watch one, or create yours. Walk into the enemy flag to
-// take it, bring it to your own flag to score. The carrier glows through walls for everyone; killed, they drop the flag, which goes home
-// when a teammate touches it or after 30 seconds. First team to 3 captures, or the best score after 10 minutes; after a draw the next capture
+// take it, bring it to your own flag to score. Killed, the carrier drops it: a teammate picks it up and carries it home, or it goes back
+// by itself after a minute on the ground. First team to 3 captures, or the best score after 10 minutes; after a draw the next capture
 // wins, for 2 minutes at most. No friendly fire, the
-// same kit for all, endless ammo, smoke grenades and wooden barricades to cross the field. A kill gives a medkit, 5 and 7 in a row a sight
+// same kit for all, endless ammo, smoke grenades, barricades, chests and sheds to cross the field, and one barricade each to place, not
+// near the flags. A kill gives a medkit, 5 and 7 in a row a sight
 // and a laser, lost with your life. Killed, you come back as a ghost, unarmed, until the countdown ends.
 // A match waits for enough players, who go on with their survival meanwhile. Several run at once, even in the same place: each has its
 // own room (PluginRoom), that the island and the other matches never see, hear or touch.
@@ -50,11 +51,18 @@ public class CtfConfig
 	/// <summary>Seconds between enough players and the start.</summary>
 	public float LobbySeconds { get; set; } = 30f;
 	/// <summary>Before a killed fighter is armed again; a player spends most of it as a ghost at their base.</summary>
-	public float RespawnSeconds { get; set; } = 5f;
+	public float RespawnSeconds { get; set; } = 10f;
 	/// <summary>Wooden barricades across the field; 0: none.</summary>
-	public int Barricades { get; set; } = 26;
-	/// <summary>A dropped flag goes home by itself after this many seconds.</summary>
-	public float FlagSeconds { get; set; } = 30f;
+	public int Barricades { get; set; } = 40;
+	/// <summary>Chests, furnaces, sheds, barrels between them; 0: none.</summary>
+	public int Props { get; set; } = 30;
+	/// <summary>Wood barricades each fighter gets with their kit; one they place replaces their last one. 0: none. Not in the kit: bots would carry
+	/// it, and a server keeps its old kit.</summary>
+	public int OwnBarricades { get; set; } = 1;
+	/// <summary>Meters around each flag where nobody places anything: their spawns are within 8.</summary>
+	public float NoBuildMeters { get; set; } = 12f;
+	/// <summary>A dropped flag goes home by itself after this many seconds on the ground.</summary>
+	public float FlagSeconds { get; set; } = 60f;
 	/// <summary>Meters between two bases picked by the plugin.</summary>
 	public float BaseDistance { get; set; } = 120f;
 	/// <summary>Meters across the field, from side wall to side wall.</summary>
@@ -128,6 +136,8 @@ public class CtfPlayer
 	public float ArmedAt { get; set; }
 	/// <summary>Seconds in a row seen outside the field.</summary>
 	public int Outside { get; set; }
+	/// <summary>The barricade they placed, null: none.</summary>
+	public GameObject Built { get; set; }
 }
 
 public class CtfFlag
@@ -200,8 +210,10 @@ public class CtfMatch
 public class CaptureTheFlag : RustPlugin
 {
 	const string Accent = "#ccff00";
+	const string Barricade = "Wood Barricade";
 	const string FlagModel = "models/plugins/flag.vmdl";
 	const string BarricadeModel = "models/legacy/barricade_fence_deployable/barricade_fence_deployable.vmdl";
+	const string Chest = "models/legacy/woodboxlarge/woodboxlarge.vmdl";
 	/// <summary>Meters from a flag to the wall behind it: they come back up to 8 m around it.</summary>
 	const float BehindFlag = 12f;
 	const float SuddenSeconds = 120f;
@@ -224,6 +236,14 @@ public class CaptureTheFlag : RustPlugin
 		new CtfField { Kind = "Open field", Red = new Vector3( 24569f, 57445f, 5301f ), Blue = new Vector3( 27577f, 54330f, 5286f ) },
 		new CtfField { Kind = "Open field", Red = new Vector3( -44066f, 55275f, 9611f ), Blue = new Vector3( -42305f, 51319f, 9621f ) },
 		new CtfField { Kind = "Pine woods", Red = new Vector3( -4337f, -72361f, 2971f ), Blue = new Vector3( -8602f, -71609f, 2998f ) },
+	};
+
+	/// <summary>What stands between the barricades. Large chests come twice as often.</summary>
+	readonly List<string> _cover = new List<string>
+	{
+		Chest, "models/legacy/woodbox/woodbox.vmdl", "models/legacy/wood_shelter/wood_shelter.vmdl", Chest, "models/legacy/furnace/furnace.vmdl",
+		"models/legacy/workbench/workbench.vmdl", "models/legacy/barrelred/barrelred.vmdl", "models/legacy/spool_a1_01/spool_a1_01.vmdl", "models/legacy/repairbench/repairbench.vmdl",
+		"models/legacy/tirestack1/tirestack1.vmdl",
 	};
 
 	CtfConfig _config;
@@ -713,6 +733,7 @@ public class CaptureTheFlag : RustPlugin
 		m.Room.SetGrass( false );
 		m.Room.NoWear = true;
 		m.Room.EndlessAmmo = true;
+		m.Room.Building = true;   // their own barricade, where CanBuild allows it
 		if ( !PickBases( m ) )
 		{
 			m.Room.Close();
@@ -735,7 +756,7 @@ public class CaptureTheFlag : RustPlugin
 			var way = (FlagOf( m, flag.Team == "Red" ? "Blue" : "Red" ).Home - flag.Home).WithZ( 0f ).Normal;
 			m.Room.Cameras.Add( new WatchCamera( flag.Home - way * 300f + Vector3.Up * 350f, 30f, Rotation.LookAt( way ).Yaw() ) );
 		}
-		if ( m.Map.Count == 0 ) Barricade( m );   // a map has its own cover
+		if ( m.Map.Count == 0 ) Cover( m );   // a map has its own cover
 		return true;
 	}
 
@@ -749,22 +770,38 @@ public class CaptureTheFlag : RustPlugin
 		return Wide();
 	}
 
-	/// <summary>Cover across the field, each turned its own way: 9 m from a flag, 6 m from each other.</summary>
-	void Barricade( CtfMatch m )
+	/// <summary>Cover across the field, each turned its own way: the barricades, 5 m from each other, then what stands between them.</summary>
+	void Cover( CtfMatch m )
+	{
+		var put = new List<Vector3>();
+		Scatter( m, put, _config.Barricades, 5, new List<string> { BarricadeModel } );
+		Scatter( m, put, _config.Props, 4, _cover );
+	}
+
+	/// <summary>That many models, one after the other, far enough from a flag and from what is there.</summary>
+	void Scatter( CtfMatch m, List<Vector3> put, int count, int apart, List<string> models )
 	{
 		var way = (m.Blue.Home - m.Red.Home).WithZ( 0f );
 		var side = way.Normal.Cross( Vector3.Up );
-		var put = new List<Vector3>();
-		for ( var i = 0; i < _config.Barricades * 6 && put.Count < _config.Barricades; i++ )
+		var done = 0;
+		for ( var i = 0; i < count * 12 && done < count; i++ )
 		{
 			var spot = m.Room.FreeSpot( m.Red.Home + way * Game.Random.Float( 0f, 1f ) + side * Game.Random.Float( -0.5f, 0.5f ) * (Wide() - 8f) * 39.37f, 2f );
-			if ( spot == null || Meters( spot.Value, m.Red.Home ) < 9 || Meters( spot.Value, m.Blue.Home ) < 9 ) continue;
+			if ( spot == null || NearFlag( m, spot.Value ) ) continue;
 			var free = true;
-			foreach ( var other in put ) if ( Meters( spot.Value, other ) < 6 ) free = false;
+			foreach ( var other in put ) if ( Meters( spot.Value, other ) < apart ) free = false;
 			if ( !free ) continue;
 			put.Add( spot.Value );
-			m.Room.SpawnProp( BarricadeModel, Ground( m, spot.Value ), Game.Random.Float( 0f, 360f ), true );
+			m.Room.SpawnProp( models[done % models.Count], Ground( m, spot.Value ), Game.Random.Float( 0f, 360f ), true );
+			done++;
 		}
+	}
+
+	/// <summary>Where nothing stands and nobody places anything.</summary>
+	bool NearFlag( CtfMatch m, Vector3 at )
+	{
+		var near = _config.NoBuildMeters * 39.37f;
+		return (at - m.Red.Home).WithZ( 0f ).Length < near || (at - m.Blue.Home).WithZ( 0f ).Length < near;
 	}
 
 	/// <summary>The admins' bases, else two points of a field.</summary>
@@ -1033,11 +1070,12 @@ public class CaptureTheFlag : RustPlugin
 	{
 		if ( flag.Carrier != "" )
 		{
-			// at their own flag, which is home
+			// at their own base
 			var carrier = Find( m, flag.Carrier );
 			var own = FlagOf( m, carrier.Team );
 			if ( !Alive( carrier ) || BodyOf( carrier ).WorldPosition.Distance( own.Home ) >= 120f ) return;
-			if ( own.Carrier == "" && own.BackAt == 0f ) Captured( m, flag, carrier );
+			if ( own == flag ) GoHome( m, flag, NameOf( carrier ) );
+			else if ( own.Carrier == "" && own.BackAt == 0f ) Captured( m, flag, carrier );
 			else if ( _ticks % 8 == 0 && carrier.P != null )
 				Notify( carrier.P, new PluginNotice { Id = "wait", Text = "Your own flag must be home to score", Icon = "flag", Color = ColorOf( carrier.Team ), Seconds = 2.5f, Animation = "none" } );
 			return;
@@ -1045,10 +1083,17 @@ public class CaptureTheFlag : RustPlugin
 		if ( flag.BackAt > 0f && RealTime.Now >= flag.BackAt ) { GoHome( m, flag, "" ); return; }
 		CtfPlayer near = null;
 		foreach ( var f in All( m ) )
-			if ( Alive( f ) && (f.P == null || !f.P.Ghost) && BodyOf( f ).WorldPosition.Distance( flag.At ) < 80f && (f.Team != flag.Team || flag.BackAt > 0f) ) near = f;
+			if ( Alive( f ) && (f.P == null || !f.P.Ghost) && BodyOf( f ).WorldPosition.Distance( flag.At ) < 80f && (f.Team != flag.Team || flag.BackAt > 0f) && FlagOf( m, Other( flag.Team ) ).Carrier != IdOf( f ) ) near = f;   // one flag each
 		if ( near == null ) return;
-		if ( near.Team == flag.Team ) { GoHome( m, flag, NameOf( near ) ); return; }
+		var back = near.Team == flag.Team;
+		if ( back && flag.At.Distance( flag.Home ) < 120f ) { GoHome( m, flag, NameOf( near ) ); return; }   // it fell at its own base
 		SetFlag( m, flag, BodyOf( near ).WorldPosition, IdOf( near ) );
+		if ( back )
+		{
+			Tell( m, $"{flag.Team} flag picked up", $"{NameOf( near )} brings it home", flag.Team, "plugin_level", flag.Team, $"{NameOf( near )} brings it home: protect them", $"Kill {NameOf( near )} before it is home", near );
+			ShowFlags( m );
+			return;
+		}
 		Tell( m, $"{flag.Team} flag taken", $"by {NameOf( near )}", near.Team, "plugin_alarm", flag.Team, $"Kill {NameOf( near )} to get your flag back", NameOf( near ) + " has it: protect them", near );
 		ShowFlags( m );
 	}
@@ -1086,7 +1131,7 @@ public class CaptureTheFlag : RustPlugin
 			SetFlag( m, flag, Ground( m, at ), "" );
 			flag.BackAt = RealTime.Now + _config.FlagSeconds;
 			var seconds = (int)_config.FlagSeconds;
-			Tell( m, $"{flag.Team} flag dropped", $"Back home in {seconds} seconds", flag.Team, "plugin_lose", flag.Team, "Touch it to send it home", $"Pick it up, {seconds} seconds left" );
+			Tell( m, $"{flag.Team} flag dropped", $"Back home in {seconds} seconds", flag.Team, "plugin_lose", flag.Team, "Pick it up and carry it home", $"Pick it up, {seconds} seconds left" );
 			ShowFlags( m );
 		}
 	}
@@ -1101,11 +1146,11 @@ public class CaptureTheFlag : RustPlugin
 		{
 			var f = owner != "" && m.In.ContainsKey( p.SteamId ) ? m.In[p.SteamId] : null;   // null: the same words for all
 			var mine = f != null && f == carrier;
-			Notify( p, new PluginNotice { Id = "flag", Style = "banner", Place = "top", Title = mine ? "You have the flag" : title, Text = mine ? "Bring it to your own flag" : f == null ? text : f.Team == owner ? defend : attack, Icon = "flag", Color = ColorOf( team ), Seconds = 4f, Sound = sound } );
+			Notify( p, new PluginNotice { Id = "flag", Style = "banner", Place = "top", Title = mine ? "You have the flag" : title, Text = mine ? (f.Team == owner ? "Carry it back to your base" : "Bring it to your own flag") : f == null ? text : f.Team == owner ? defend : attack, Icon = "flag", Color = ColorOf( team ), Seconds = 4f, Sound = sound } );
 		}
 	}
 
-	/// <summary>Where the flags are, for everyone: a marker on one that lies, a glow and a compass icon on its carrier.</summary>
+	/// <summary>Where the flags are, for everyone: a marker on one that lies, a compass icon on its carrier. No outline on them (Charles, 16/12).</summary>
 	void ShowFlags( CtfMatch m )
 	{
 		foreach ( var f in m.In.Values ) SetCompass( f.P, true );
@@ -1114,15 +1159,14 @@ public class CaptureTheFlag : RustPlugin
 			{
 				if ( flag.Carrier == "" )
 				{
-					RemoveGlow( f.P, flag.Team );
 					RemoveMapIcon( f.P, flag.Team );
 					SetMarker( f.P, flag.Team, flag.At + Vector3.Up * (flag.BackAt > 0f ? 115f : 150f), flag.Team != f.Team ? "Flag" : flag.BackAt == 0f && FlagOf( m, Other( f.Team ) ).Carrier == f.P.SteamId ? "Score here" : "Your flag", "flag", ColorOf( flag.Team ), flag.Team != f.Team );   // theirs only in plain sight, it hid the enemies (07/12); the compass has it
 					continue;
 				}
-				RemoveMarker( f.P, flag.Team );
+				if ( flag.Carrier == f.P.SteamId && flag.Team == f.Team ) SetMarker( f.P, flag.Team, flag.Home + Vector3.Up * 150f, "Bring it here", "flag", ColorOf( flag.Team ), false );
+				else RemoveMarker( f.P, flag.Team );
 				if ( flag.Carrier == f.P.SteamId ) continue;
 				var carrier = BodyOf( Find( m, flag.Carrier ) );
-				SetGlow( f.P, flag.Team, carrier, new PluginGlow { Color = ColorOf( flag.Team ), ThroughWalls = true, Width = 0.6f } );
 				SetMapIcon( f.P, flag.Team, carrier, new PluginMapIcon { Icon = "flag", Color = ColorOf( flag.Team ), Label = $"{flag.Team} flag", OnCompass = true } );
 			}
 	}
@@ -1183,7 +1227,7 @@ public class CaptureTheFlag : RustPlugin
 		FlagOf( m, f.Team ).Side.Add( f.Body );
 	}
 
-	/// <summary>Where a bot goes, each second: home with the flag, after its own one when it is not home, else one in three defends and the
+	/// <summary>Where a bot goes, each second: home with a flag, after its own one when it is not home, else one in three defends and the
 	/// others attack. It fights who it sees on the way, but not with the flag on its back or a few steps from it.</summary>
 	void Lead( CtfMatch m, CtfPlayer f )
 	{
@@ -1192,23 +1236,35 @@ public class CaptureTheFlag : RustPlugin
 		var at = f.Body.WorldPosition;
 		var defends = _names.IndexOf( f.Bot ) % 6 > 3;
 		f.Body.Rush = false;
-		if ( enemy.Carrier == f.Bot )
+		if ( own.Carrier == f.Bot )
+		{
+			f.Body.GoTo = own.Home;
+			f.Body.Rush = true;
+		}
+		else if ( enemy.Carrier == f.Bot )
 		{
 			f.Body.GoTo = own.Home;
 			f.Body.Rush = at.Distance( own.Home ) > 400f;   // it waits there for its own flag
 		}
-		else if ( own.Carrier != "" )
-		{
-			var thief = Find( m, own.Carrier );
-			if ( Alive( thief ) ) f.Body.GoTo = BodyOf( thief ).WorldPosition;
-		}
+		else if ( Has( m, own, Other( f.Team ) ) ) Follow( m, f, own );
 		else if ( own.BackAt > 0f ) Grab( f, own );
-		else if ( enemy.Carrier != "" || defends )
+		else if ( Has( m, enemy, f.Team ) || defends )
 		{
 			// around the flag, not on it
 			if ( f.Body.GoTo == null || f.Body.GoTo.Value.Distance( own.Home ) > 500f || Game.Random.Int( 0, 8 ) == 0 ) f.Body.GoTo = BaseSpot( m, f.Team );
 		}
+		else if ( enemy.Carrier != "" ) Follow( m, f, enemy );
 		else Grab( f, enemy );
+	}
+
+	/// <summary>Somebody of that team carries it.</summary>
+	bool Has( CtfMatch m, CtfFlag flag, string team ) => flag.Carrier != "" && Find( m, flag.Carrier ).Team == team;
+
+	/// <summary>After an enemy with a flag; never a teammate: three bots around one hold it still.</summary>
+	void Follow( CtfMatch m, CtfPlayer f, CtfFlag flag )
+	{
+		var carrier = Find( m, flag.Carrier );
+		if ( Alive( carrier ) ) f.Body.GoTo = BodyOf( carrier ).WorldPosition;
 	}
 
 	void Grab( CtfPlayer f, CtfFlag flag )
@@ -1327,6 +1383,7 @@ public class CaptureTheFlag : RustPlugin
 			if ( gun != null && gun.IsFirearm && !gun.IsBow && gun.ClipSize > 0 ) p.Inventory.Give( gun, 1, gun.ClipSize );
 			else Give( p, Worn( item.Item, m.In[p.SteamId].Team ), item.Amount );
 		}
+		if ( _config.OwnBarricades > 0 ) Give( p, Barricade, _config.OwnBarricades );
 		HoldSlot( p, 1 );
 	}
 
@@ -1392,7 +1449,6 @@ public class CaptureTheFlag : RustPlugin
 		foreach ( var team in new string[] { "Red", "Blue" } )
 		{
 			RemoveMarker( p, team );
-			RemoveGlow( p, team );
 			RemoveMapIcon( p, team );
 		}
 	}
@@ -1476,6 +1532,26 @@ public class CaptureTheFlag : RustPlugin
 		RemoveHud( p, "ghost" );
 		m.In[p.SteamId].SafeUntil = RealTime.Now + 2f;
 		Equip( m, p );
+	}
+
+	/// <summary>Not around the flags, admins neither: a flag walled in would end the match.</summary>
+	public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 position )
+	{
+		var m = MatchOf( player );
+		if ( m == null ) return null;
+		if ( m.State == "play" && m.Field.Contains( position ) && !NearFlag( m, position ) ) return true;
+		Notify( player, new PluginNotice { Id = "build", Text = NearFlag( m, position ) ? "Too close to a flag" : "Not here", Icon = "block", Color = "#ff5040", Seconds = 2.5f } );
+		return false;
+	}
+
+	/// <summary>One standing for each: they get another one with each life, and twenty players would close the field.</summary>
+	public override void OnBuilt( RustPlayer player, GameObject placed )
+	{
+		var m = MatchOf( player );
+		if ( m == null ) return;
+		var f = m.In[player.SteamId];
+		if ( f.Built != null && f.Built.IsValid() ) f.Built.Destroy();
+		f.Built = placed;
 	}
 
 	// the kit stays in the match

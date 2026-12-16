@@ -698,6 +698,7 @@ public class FloorIsLava : RustPlugin
 			var bot = m.Room.SpawnBot( _names[i], StartSpot( m, taken ), Game.Random.Float( 0f, 360f ) );
 			if ( bot == null ) continue;
 			bot.Home = m.Center;
+			bot.Field = m.Room.WatchFly;   // the wall only stops players
 			m.Bots[_names[i]] = new LavaBot { Body = bot };
 		}
 	}

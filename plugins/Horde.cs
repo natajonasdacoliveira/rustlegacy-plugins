@@ -1,8 +1,8 @@
 // Horde: survive rounds of zombies together, at night, in the fog. /horde opens the Games window: join a game, watch one, or create yours.
 // You start with a pistol and 500 points. A hit and a kill pay, the head and the blade more. Everything is bought where you stand, with E: guns
 // chalked on the walls (their ammo at the same place), first aid, armor, lamps that push the fog back and open the next part of the field, and the
-// mystery box, which moves. Zombies come out of the ground, more of them each round, tougher, then faster: runners, runts, brutes, spitters,
-// bombers, screamers, and a boss every 5 rounds. Some leave a bonus where they fall: walk through it.
+// mystery box, which moves. Zombies come out of the ground, more of them each round, tougher, then faster, a little stronger: runners, runts, brutes, spitters,
+// bombers, screamers, leapers, splitters, ravagers, and a boss every 5 rounds. From the fifth round the light ones hit without stopping, the heavy ones never do. Some leave a bonus where they fall: walk through it.
 // Who falls is down: a teammate, a bot too, gets them up with E; otherwise they are back for the next round, with the pistol. Everyone down: it is
 // over, and each player gets the rewards of the rounds they cleared (none in a private game).
 // Bots can fight at your side: they have better guns as the rounds go, fall and come back like players. No rewards and no ranking with them.
@@ -62,6 +62,8 @@ public class HordeConfig
 	public float FirstWaveSeconds { get; set; } = 25f;
 	/// <summary>Seconds between two rounds.</summary>
 	public float PauseSeconds { get; set; } = 8f;
+	/// <summary>From this round runners and runts hit as they run, plain zombies two rounds later; the heavy ones always stop to hit. 0: never.</summary>
+	public int HitRunningRound { get; set; } = 5;
 	/// <summary>Seconds a teammate has to get up who fell.</summary>
 	public float ReviveSeconds { get; set; } = 30f;
 	/// <summary>Zombies alive at once in a game; the rest of the round waits.</summary>
@@ -184,6 +186,10 @@ public class HordeKind
 	public bool Spits { get; set; }
 	/// <summary>It blows up, that hard.</summary>
 	public float Blast { get; set; }
+	/// <summary>It leaps at who it sees, from that many meters.</summary>
+	public float Leaps { get; set; }
+	/// <summary>It hits running, that many rounds after HitRunningRound; -1: it always stops, time to step back.</summary>
+	public int RunsIn { get; set; } = -1;
 }
 
 /// <summary>A place to hang something: at the foot of a wall, or in the open.</summary>
@@ -252,6 +258,8 @@ public class HordeMatch
 	public List<Animal> Mobs { get; set; } = new List<Animal>();
 	/// <summary>Mobs of the round still to appear, by name.</summary>
 	public List<string> Coming { get; set; } = new List<string>();
+	/// <summary>Where the next runts come out: of a splitter that just died.</summary>
+	public List<Vector3> Torn { get; set; } = new List<Vector3>();
 	/// <summary>RealTime of the next one, and since when only the last few are left (0: more).</summary>
 	public float NextAt { get; set; }
 	public float FewSince { get; set; }
@@ -305,6 +313,7 @@ public class Horde : RustPlugin
 	const string Blood = "#b3140f";
 	const string Bear = "Horde Bear";
 	const string Titan = "Horde Titan";
+	const string Runt = "Horde Runt";
 	const string OpenField = "Open field";
 	const string ServerField = "Server field";
 	const string Reaper = "horde_reaper";
@@ -340,13 +349,16 @@ public class Horde : RustPlugin
 	/// <summary>Not a field's first value: the script engine takes Name for the plugin's own there.</summary>
 	List<HordeKind> Kinds() => new List<HordeKind>
 	{
-		new HordeKind { Name = "Horde Zombie", From = "Zombie", Health = 65f, Damage = 12f },
-		new HordeKind { Name = "Horde Runner", From = "Fast Zombie", Health = 45f, Damage = 9f, Speed = 0.8f, Scale = 0.95f, Tint = "#ff9a8a" },
-		new HordeKind { Name = "Horde Runt", From = "Fast Zombie", Health = 25f, Damage = 6f, Speed = 0.85f, Scale = 0.55f, Tint = "#d8c8a0" },
+		new HordeKind { Name = "Horde Zombie", From = "Zombie", Health = 65f, Damage = 12f, RunsIn = 2 },
+		new HordeKind { Name = "Horde Runner", From = "Fast Zombie", Health = 45f, Damage = 9f, Speed = 0.8f, Scale = 0.95f, Tint = "#ff9a8a", RunsIn = 0 },
+		new HordeKind { Name = Runt, From = "Fast Zombie", Health = 25f, Damage = 6f, Speed = 0.85f, Scale = 0.55f, Tint = "#d8c8a0", RunsIn = 0 },
 		new HordeKind { Name = "Horde Spitter", From = "Slow Zombie", Health = 90f, Damage = 12f, Speed = 1.4f, Tint = "#6fd04a", Throws = 10f, Spits = true },
 		new HordeKind { Name = "Horde Brute", From = "Slow Zombie", Health = 320f, Damage = 28f, Speed = 1.7f, Scale = 1.4f, Tint = "#6a7a5a", Throws = 12f },
 		new HordeKind { Name = "Horde Screamer", From = "Fast Zombie", Health = 80f, Damage = 10f, Speed = 0.5f, Scale = 1.1f, Tint = "#b48cff" },
 		new HordeKind { Name = "Horde Bomber", From = "Fast Zombie", Health = 70f, Damage = 10f, Speed = 0.65f, Scale = 1.05f, Tint = "#ff7a20", Blast = 45f },
+			new HordeKind { Name = "Horde Leaper", From = "Fast Zombie", Health = 55f, Damage = 10f, Speed = 0.6f, Scale = 0.9f, Tint = "#5a8cff", Leaps = 9f, RunsIn = 2 },
+			new HordeKind { Name = "Horde Splitter", From = "Slow Zombie", Health = 110f, Damage = 14f, Speed = 1.7f, Scale = 1.25f, Tint = "#e06aa8" },
+			new HordeKind { Name = "Horde Ravager", From = "Fast Zombie", Health = 150f, Damage = 15f, Speed = 0.75f, Scale = 1.2f, Tint = "#8a1010", RunsIn = 2 },
 		new HordeKind { Name = Bear, From = "Bear", Damage = 28f, Speed = 1.3f, Scale = 2.3f, Tint = "#7a4a3a", Throws = 0f },
 		new HordeKind { Name = Titan, From = "Zombie", Damage = 35f, Speed = 0.75f, Scale = 2.2f, Tint = "#8a3028", Throws = 18f, Spits = true },
 	};
@@ -358,8 +370,8 @@ public class Horde : RustPlugin
 		return Math.Min( 120, (int)MathF.Round( (5f + 1.6f * n + 0.12f * n * n) * Crowd( fighters ) * (BossOf( round ) == "" ? 1f : 0.6f) ) );
 	}
 
-	/// <summary>Against one alone: 1. Four do not meet four times as many.</summary>
-	float Crowd( int fighters ) => 0.75f + 0.25f * Math.Max( 1, fighters );
+	/// <summary>Against one alone: 1. Four meet 2.2 times as many: at 1.75 a team had half the trouble of a player alone.</summary>
+	float Crowd( int fighters ) => 0.6f + 0.4f * Math.Max( 1, fighters );
 
 	/// <summary>Their health, times that of the first round: a step each round, then 8 % until the 60th.</summary>
 	public float Toughness( int round )
@@ -368,8 +380,11 @@ public class Horde : RustPlugin
 		return n <= 9 ? 1f + 0.15f * n : 2.35f * MathF.Pow( 1.08f, n - 9 );
 	}
 
-	/// <summary>Their speed, times their own: they drag their feet at first, and run from the ninth round.</summary>
+	/// <summary>Their speed, times their own: they drag their feet at first, and run from the ninth round. A plain zombie never catches who sprints.</summary>
 	public float Pace( int round ) => Math.Min( 1f, 0.45f + 0.07f * (round - 1) );
+
+	/// <summary>The damage of a blow, times that of the first round.</summary>
+	public float Strength( int round ) => Math.Min( 1.6f, 1f + 0.04f * (round - 1) );
 
 	/// <summary>Seconds between two zombies.</summary>
 	public float Gap( int round, int fighters ) => Math.Max( 0.25f, 2.6f * MathF.Pow( 0.92f, round - 1 ) / Crowd( fighters ) );
@@ -384,10 +399,13 @@ public class Horde : RustPlugin
 	/// <summary>The sort of the i-th zombie of a round; screamers come apart (Screamers).</summary>
 	public string KindOf( int round, int i )
 	{
+		if ( round >= 11 && i % 14 == 6 ) return "Horde Ravager";
+		if ( round >= 9 && i % 12 == 4 ) return "Horde Splitter";
+		if ( round >= 8 && i % 10 == 2 ) return "Horde Leaper";
 		if ( round >= 7 && i % 9 == 8 ) return "Horde Bomber";
 		if ( round >= 6 && i % 11 == 10 ) return "Horde Brute";
 		if ( round >= 5 && i % 8 == 7 ) return "Horde Spitter";
-		if ( round >= 4 && i % 6 == 5 ) return "Horde Runt";
+		if ( round >= 4 && i % 6 == 5 ) return Runt;
 		if ( round >= 3 && i % (round >= 8 ? 2 : 3) == 1 ) return "Horde Runner";
 		return "Horde Zombie";
 	}
@@ -398,7 +416,7 @@ public class Horde : RustPlugin
 	public int Worth( string species, bool head, bool blade )
 	{
 		if ( species == Bear || species == Titan ) return 500;
-		return (blade ? 130 : head ? 100 : 60) + (species == "Horde Brute" ? 60 : 0);
+		return (blade ? 130 : head ? 100 : 60) + (species == "Horde Brute" || species == "Horde Ravager" ? 60 : 0);
 	}
 
 	/// <summary>Meters from the middle to the edge, with that many lamps lit.</summary>
@@ -448,13 +466,15 @@ public class Horde : RustPlugin
 	}
 
 	/// <summary>As it is in a round. Said again just before each one comes: two games may be in different rounds. Whole steps of 5: every other
-	/// health would be one more definition kept by the game.</summary>
+	/// health would be one more definition kept by the game. A boss is as fast and as strong every time, only tougher.</summary>
 	void Define( HordeKind kind, int round, float health )
 	{
+		var boss = IsBoss( kind.Name );
 		var mob = new PluginMob
 		{
-			Name = kind.Name, Base = kind.From, Health = MathF.Round( health / 5f ) * 5f, Damage = kind.Damage, Speed = MathF.Round( kind.Speed * Pace( round ) * 20f ) / 20f,
+			Name = kind.Name, Base = kind.From, Health = MathF.Round( health / 5f ) * 5f, Damage = MathF.Round( kind.Damage * (boss ? 1f : Strength( round )) ), Speed = MathF.Round( kind.Speed * (boss ? 1f : Pace( round )) * 20f ) / 20f,
 			Scale = kind.Scale, Tint = kind.Tint, Aggressive = "yes", Relentless = true, Rises = true, ThrowDamage = kind.Throws, Spits = kind.Spits, BlastDamage = kind.Blast,
+			LeapRange = kind.Leaps, HitsRunning = _config.HitRunningRound > 0 && kind.RunsIn >= 0 && round >= _config.HitRunningRound + kind.RunsIn,
 		};
 		mob.Loot.Add( new PluginMobLoot { Item = "Cloth", Min = 0, Max = 0 } );   // nothing to butcher
 		DefineMob( mob );
@@ -1242,6 +1262,7 @@ public class Horde : RustPlugin
 		m.NextAt = RealTime.Now + 2f;
 		m.FewSince = 0f;
 		m.Screams = 0;
+		m.Torn.Clear();
 		if ( m.Bots.Count > 0 ) m.Helped = true;
 		var count = CountOf( m.Wave, FightersIn( m ) );
 		for ( var i = 0; i < count; i++ ) m.Coming.Add( KindOf( m.Wave, i ) );
@@ -1459,12 +1480,14 @@ public class Horde : RustPlugin
 		var all = 0;
 		foreach ( var other in _matches ) all += AliveIn( other );
 		if ( all >= _config.MaxAliveAll ) return;
-		var spot = GraveNear( m );
-		if ( spot == null ) return;
 		var name = m.Coming[0];
+		var torn = name == Runt && m.Torn.Count > 0;
+		var spot = torn ? m.Torn[0] : GraveNear( m );
+		if ( spot == null ) return;
 		m.Coming.RemoveAt( 0 );
-		m.NextAt = RealTime.Now + Gap( m.Wave, FightersIn( m ) );
-		foreach ( var kind in _kinds ) if ( kind.Name == name ) Define( kind, IsBoss( name ) ? 99 : m.Wave, IsBoss( name ) ? m.BossHealth : kind.Health * Toughness( m.Wave ) );
+		if ( torn ) m.Torn.RemoveAt( 0 );
+		m.NextAt = RealTime.Now + (torn ? 0f : Gap( m.Wave, FightersIn( m ) ));
+		foreach ( var kind in _kinds ) if ( kind.Name == name ) Define( kind, m.Wave, IsBoss( name ) ? m.BossHealth : kind.Health * Toughness( m.Wave ) );
 		var born = m.Room.SpawnMob( name, spot.Value + Vector3.Up * 10f );
 		if ( born == null ) return;
 		m.Mobs.Add( born );
@@ -1604,6 +1627,15 @@ public class Horde : RustPlugin
 		{
 			m.In[killer.SteamId].Kills++;
 			if ( !IsBoss( species ) ) Earn( m, m.In[killer.SteamId], worth );
+		}
+		if ( species == "Horde Splitter" && m.State == "wave" )
+		{
+			for ( var i = 0; i < 3; i++ )
+			{
+				m.Coming.Insert( 0, Runt );
+				m.Torn.Add( position + Toward( i * 120f, 0.7f ) );
+			}
+			m.NextAt = 0f;
 		}
 		if ( !IsBoss( species ) ) { Leave( m, position, "" ); return; }
 		foreach ( var f in m.In.Values ) Earn( m, f, worth );

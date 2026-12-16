@@ -584,6 +584,7 @@ public class Dungeon : RustPlugin
 		var born = r.Room.SpawnMob( mob, spot.Value + Vector3.Up * 10f );
 		if ( born == null ) return;
 		r.Coming.RemoveAt( 0 );
+		born.Field = r.Field;   // the wall only stops players
 		r.Mobs.Add( born );
 		if ( mob == Warden ) r.Boss = born;
 	}
@@ -636,13 +637,13 @@ public class Dungeon : RustPlugin
 		return false;
 	}
 
-	/// <summary>No mob out of the field or stuck; one that lost track of the players is sent after the nearest.</summary>
+	/// <summary>No mob stuck; one that lost track of the players is sent after the nearest.</summary>
 	void HoldMobs( DungeonRun r )
 	{
 		foreach ( var mob in r.Mobs )
 		{
 			if ( !Alive( mob ) ) continue;
-			if ( !r.Field.Contains( mob.WorldPosition ) || IsStuck( r, mob ) )
+			if ( IsStuck( r, mob ) )
 			{
 				var spot = FarSpot( r );
 				if ( spot != null ) mob.WorldPosition = spot.Value + Vector3.Up * 10f;

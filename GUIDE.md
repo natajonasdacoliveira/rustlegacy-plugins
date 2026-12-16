@@ -142,7 +142,7 @@ another place for the next games. **Bots** fill the arena up to 6 fighters, or t
 | --- | --- |
 | `ffa` (free for all) | Everyone gets the same kit. The first to 15 kills wins the round |
 | `randomkit` | The kit changes at each death (M4, MP5A4, shotgun, bolt action rifle, revolver...). The first to 15 kills wins |
-| `gungame` | Each kill gives the next weapon of the list and full health, in a flash of stars. Everyone also carries a Pick Axe: a kill with it takes a weapon from the victim. The first to get a kill with the last one (the Pick Axe) wins |
+| `gungame` | Each kill gives the next weapon of the list and full health, in a flash of stars. Everyone also carries a Pick Axe: one blow kills, and takes a weapon from the victim. The first to get a kill with the last one (the Pick Axe) wins |
 | `teams` (Team Deathmatch) | Red against Blue, no friendly fire, each in their color. The first team to 30 kills wins |
 | `rounds` (Gunfight) | Red against Blue, 2 against 2 unless the creator picks another size (1 to 8), one life each round. The fallen watch their own team until the next round. The last team standing wins the round; after 2 minutes, the one with more fighters left, then more health (level: the round is played again). Everyone gets a new kit, full health and another side each round. The first team to 5 rounds wins the match |
 | `points` (Plunder) | Nobody dies: each hit steals a point from its victim, whose score can go below 0. Everyone has 150 health; at 0 you start again somewhere else with all of it back. The best score wins when the time is up |
@@ -513,13 +513,15 @@ when you leave, when you disconnect and after a crash.
 - A banner tells each player what to do when a flag moves: bring it home, protect who has it, or get yours back.
 - At the end, **Y** plays the same match again (`/ctf again`).
 - Blue wears denim, Red wears red. Teammates see each other as on a server team, and do not hurt each other.
-- Wooden barricades stand between the bases (`Barricades`, 26), and nobody has grass to hide in.
+- Wooden barricades (`Barricades`, 40), large chests, furnaces, sheds and barrels (`Props`, 30) stand between the bases, and nobody has grass to hide in.
+- Each player gets a wood barricade with each life (`OwnBarricades`, 1). It goes anywhere but within 12 m of a flag (`NoBuildMeters`), admins included, and a new one
+  replaces their last one.
 - Two smoke grenades in the kit: bots do not see through the smoke, unless you shoot at them.
-- The dead come back at once as unarmed ghosts, with a countdown to their weapons (`RespawnSeconds`, 5).
+- The dead come back at once as unarmed ghosts, with a countdown to their weapons (`RespawnSeconds`, 10).
 - Bots fill the teams up to the number the creator picks (`Bots`, 8, `MaxBots`) and leave as players join. They do not count for the prize.
 - The enemy flag has its marker only when you have it in plain sight; the compass always shows it.
-- Everyone sees who carries a flag (outline and compass) and where a fallen one lies. A teammate who touches it sends it
-  home, otherwise it goes back after 30 seconds.
+- The compass shows who carries a flag and where a fallen one lies. A teammate picks it up and has to carry it back to their base; nobody touches it for
+  a minute (`FlagSeconds`, 60): it goes home by itself. One flag at a time for each player.
 - Nobody outside the match sees or hurts its players. No joining within 30 seconds of a fight with a
   player, nor while raid blocked (RaidBlock).
 - The winners get a prize when 4 players or more took part, once an hour per player (`PrizeMinutes`).
@@ -591,13 +593,15 @@ and after a crash.
 
 - `/horde`: the [Games window](#the-games-window), to join a game, watch one or create yours. Several run at once, each in its own [room](#rooms). `/horde join`, `/horde leave`, `/horde again`, `/horde top`.
 - The creator picks the place: a rad town, an open field, or one at random. 10 players at most; who joins during a round watches it, then plays.
-- The rounds never stop: 8 seconds between two, each one bigger, tougher, then faster. You start with a P250 and 500 points.
+- The rounds never stop: 8 seconds between two, each one bigger, tougher, then faster, and their blows a little stronger. You start with a P250 and 500 points.
 - A hit pays 10 points, a kill 60, to the head 100, with a blade 130.
 - Everything is bought where you stand, with E. Guns, grenades, first aid and armor hang on the walls; the ammo of a gun you carry is sold at the same place.
 - The mystery box gives a random weapon for 950 points, and moves after a few draws.
 - The field starts small. Each lamp you pay for pushes the fog back and opens more of it, with better things on its walls.
-- The zombies climb out of the ground: runners (round 3), runts (4), spitters (5), brutes and screamers (6), bombers (7).
+- The zombies climb out of the ground: runners (round 3), runts (4), spitters (5), brutes and screamers (6), bombers (7), leapers (8),
+  splitters that leave three runts (9), ravagers (11).
   They do not think much, but they throw flesh at who they cannot reach, through walls too. A giant bear or a titan every 5 rounds. 25 alive at once at most, and the last ones are outlined through walls.
+- From round 5 the runners and the runts hit without stopping, the plain zombies from round 7 (`HitRunningRound`): sprint, stepping back is not enough. The heavy ones always stop to hit.
 - A dead zombie may leave a bonus, to walk through: ammo, instant kills, double points, a nuke or first aid, for the whole team.
 - Who falls is down for 30 seconds: 3 seconds beside them with E get them up, and a bot does it too. Otherwise they are back for the next round, with the pistol. Everyone down: it is over.
 - Bots help you, up to the number the creator picks (`Bots`, `MaxBots`), with better guns as the rounds go.
@@ -626,7 +630,7 @@ disconnect and after a crash.
 - A hidden player hears their heart when a hunter comes within 12 m, twice as fast within 6 m. Nobody else hears it.
 - Shooting a real object costs a hunter 3 health; the ground, a wall or another hunter, nothing. A hit gives 12 back. A hunter at 0 is out of the round.
 - Bots hide and hunt too, up to the number the creator picks (`Bots`, 8 by default, `MaxBots`). Everyone sees the grass, whatever their options.
-- Between two rounds, whoever was not found is outlined for everyone.
+- Between two rounds, whoever was not found is outlined for everyone, through the walls.
 - 1 point for each player found, 2 for each round survived. The scoreboard opens at the end.
 
 Admins: `/prophunt here` adds a 40 m field where they stand, first choice of the next matches (no radiation inside),
@@ -820,18 +824,18 @@ disconnect and after a crash.
 - `/animalhunt`: the [Games window](#the-games-window), to join a match, watch one or create yours: the place, the rounds and their length. Several run at once, each in its own [room](#rooms). `/animalhunt join`, `/animalhunt leave`.
 - The match starts 30 seconds after the first player joins, 5 when nobody else is on the server: 4 rounds of 3 minutes. The two sides start across the field from each other.
 - The beasts see themselves in third person and bite with **left click**: wolf, bear, boar, stag, chicken or rabbit. The smaller, the weaker the bite and
-  the fewer bullets they take. Their own animal is outlined for them alone. Everyone sees the grass they hide in.
-- Real animals of the same kinds walk the field with them (`Decoys`, 18) and hurt nobody. Killing one costs a hunter 20 health (`WrongKill`).
+  the fewer bullets they take: one for the rabbit. Their own animal is outlined for them alone. The field has no grass.
+- Real animals of the same kinds walk the field with them (`Decoys`, 18), hurt nobody and never leave it. Each hit on one costs a hunter 15 health (`WrongHit`); a hit on a player, nothing.
 - The hunters have a Bolt Action Rifle that never runs out of ammo, a hatchet and two medkits.
 - One life a round: who falls watches the others until the next one. The hunters win a round when no beast is left, the beasts when no hunter is
-  left or when the time runs out.
+  left or when the time runs out. The beasts that win are then outlined for everyone, through the walls, until the next round.
 - Who is still alone at the start is the beast of every round, against 3 bots (`Bots`; 0: the match waits for a second player), which take them for a real
   animal until they run, bite or come near. From two players up there are no bots.
 - The side with the most rounds wins. The scoreboard shows the kills.
 
 Admins: `/animalhunt stop`.
 
-Settings in `plugins/config/AnimalHunt.json`: players, bots, radius, rounds, minutes, kit, `Decoys`, `WrongKill`, and the `Disguises`, given out in turn (`Creature`, `Health`, `Damage`, `Speed`).
+Settings in `plugins/config/AnimalHunt.json`: players, bots, radius, rounds, minutes, kit, `Decoys`, `WrongHit`, and the `Disguises`, given out in turn (`Creature`, `Health`, `Damage`, `Speed`).
 
 ### CatamountLeague
 
@@ -1645,6 +1649,7 @@ that returns something other than `null` decides.
 | `bool? CanSpawnAnimal( string kind, string species, Vector3 position )` | A zombie, mutant or animal is about to appear. `kind`: `zombie`, `mutant` or `animal`; `species`: "Wolf", "Fast Zombie"... `false`: it does not appear, its spawn point tries again later |
 | `void OnAirdrop( SupplyCrate crate )` | A plane dropped a crate (it is still falling). `crate.WorldPosition` follows it; `crate.IsValid` turns false when it is gone. `crate.FallScale = 5f` makes it fall 5 times faster (10 at most), `crate.Gentle = true` makes it push aside whoever stands under it instead of killing them |
 | `void OnLootSpawned( string table, Vector3 position, List<LootDrop> drops )` | A loot table was rolled, before its box is filled: world crates, airdrops, animals' and mobs' bags, bots' stashes. Change `drops` (each a `LootDrop` with `Item` and `Amount`): remove, add, change. See **Recipes, loot and weather** |
+| `void OnAnimalDamaged( Animal animal, RustPlayer attacker, RustLegacy.DamageInfo info )` | An animal, mutant or zombie was hit, before it loses the health: every bullet, pellet and blow, the deadly one too. `animal.SpeciesName` is its name, `attacker` is null when it was not a player |
 | `void OnAnimalKilled( string kind, string species, Vector3 position, RustPlayer killer, DamageInfo info )` | An animal, mutant or zombie was killed (stats, bounties). `kind` and `species` as in `CanSpawnAnimal`; a mob of `DefineMob` gives its own name. `killer` is null when it was not a player. In a script, write `RustLegacy.DamageInfo` |
 | `void OnBotKilled( HostileBot bot, RustPlayer killer, DamageInfo info )` | An AI survivor or an NPC was killed. `killer` is null when it was not a player |
 | `void OnLootBagSpawned( LootSack bag )` | A loot bag fell, already filled: a dead player's, a sleeper's, a mob's, a dropped item's pouch, yours. See **Loot bags** |
@@ -1750,7 +1755,7 @@ public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 
 | `CreateTeam( players )` | Put these players in a new team of the game, led by the first; each leaves their old team. `false`, and nothing changes: teams are off (`rl_team_size`) or there are more players than its limit |
 | `AddToTeam( player, mate )` | Put a player in the team of `mate` without an invitation. `false`: teams are off or that team is full |
 | `TeamOf( steamId )`, `LeaveTeam( steamId )`, `DisbandTeam( steamId )` | SteamIDs of a player's team, the leader first (empty: no team); take a player out; end their whole team. They also work for offline players |
-| `SetGlow( player, "id", target, glow )`, `RemoveGlow( player, "id" )` | A glowing outline round a `GameObject` (a player, a bot, an animal, a car, a bag) that only `player` sees: `new PluginGlow { Color = "#ff3030", ThroughWalls = true }`. `Opacity` (1), `Fill` (color over the body, 0), `Width` (0.25, up to 2), `ThroughWalls` (off), `Meters` (from how far it shows, 0: any distance). It shows only where the target is loaded for that player |
+| `SetGlow( player, "id", target, glow )`, `RemoveGlow( player, "id" )` | A glowing outline round a `GameObject` (a player, a bot, an animal, a car, a bag) that only `player` sees: `new PluginGlow { Color = "#ff3030", ThroughWalls = true }`. On someone disguised (`SetDisguise`), round their model. `Opacity` (1), `Fill` (color over the body, 0), `Width` (0.25, up to 2), `ThroughWalls` (off), `Meters` (from how far it shows, 0: any distance). It shows only where the target is loaded for that player |
 | `Meters( a, b )`, `Compass( from, to )`, `MapCell( position )` | Ground distance in meters; direction on the game's map ("north-east"); map square ("F7") |
 | `ItemImage( "M4", white )` | The picture of a weapon or tool seen from the side, its whole length, muzzle to the right, for the `Icon` of a notice, a HUD block or a map icon; `white` (optional, `false`): with `true`, a white shape. Another item: its inventory icon. `""` when there is no such item. An icon is square: widen it with `IconCss = "width: 120px"` |
 | `FindPlace( "factory" )` | A place of the map by the start of its name (Big Rad Town, Factory Radtown, Small Rad Town, Tanks, Hangar), in the middle of its buildings, on the ground; `null` when there is none |
@@ -2902,6 +2907,8 @@ var animal = SpawnMob( "Alpha Wolf", position );
 | `ThrowDamage`, `ThrowRange` | 🆕 Over 0: the damage of the lump of flesh it throws at a player it cannot get to (up on a rock, locked in a room), from `ThrowRange` meters at most (25). That one goes through walls, and is slow enough to be dodged |
 | `Spits` | 🆕 With `ThrowDamage`: it throws at any player in range, with a pause of a few seconds between two throws |
 | `BlastDamage`, `BlastRadius` | 🆕 Over 0: it blows up when it reaches someone and when it dies. The damage in the middle, less further out, up to `BlastRadius` meters (4). Players, bots, mobs and vehicles only, never what players built |
+| `HitsRunning` | 🆕 A zombie only: it hits without stopping, its legs still running. Without it, it stops 2 m away for each blow |
+| `LeapRange` | 🆕 Over 0: it leaps at a target in sight, 4 m away to that many meters (12 at most), and lands where they stood |
 | `Tint` | A colour on its skin, `"#rrggbb"` |
 | `Loot` | What butchering it gives (`PluginMobLoot`: `Item`, `Min`, `Max`); empty: the base's |
 
@@ -2963,7 +2970,7 @@ protects them but is not drawn on them. A Survivor wears its armor like a player
 
 Your game can lead a `"fighter"`: `bot.GoTo = position` sends it somewhere (it still shoots who it sees on the way; `null`: it hunts again),
 `bot.Rush = true` makes it go there without stopping to fight (a flag carrier), `bot.ShootAt( point )` fires one shot at a point
-(`false` while it cannot: call it again), `bot.Field = zone` keeps it inside a zone, and `HuntsMobs = true` in its `PluginBot` makes it fight zombies and animals.
+(`false` while it cannot: call it again), `bot.Field = zone` keeps it inside a zone (a solid wall only stops players; a mob has the same `Field`), and `HuntsMobs = true` in its `PluginBot` makes it fight zombies and animals.
 
 NPCs of the same plugin back each other up: when a player hurts one, every guard or passive NPC of that plugin within
 30 m of it fights that player as if hit too (an invulnerable passive one, like a trader, stays out of it). A guard or

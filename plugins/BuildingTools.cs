@@ -13,6 +13,7 @@ public class BuildingToolsConfig
 	public int WoodRecipePercent { get; set; } = 100;
 	public int MetalRecipePercent { get; set; } = 100;
 	public int PlacementEditSeconds { get; set; } = 300;
+	public bool ShareBuildingWithTeam { get; set; } = true;
 	public bool BlockStructureCrafting { get; set; } = true;
 	public bool HideInteractionRepair { get; set; } = true;
 	public int RepairPercentPerHit { get; set; } = 15;
@@ -242,6 +243,7 @@ public class BuildingTools : RustPlugin
 		if ( method == "repair-cap" && args.Length == 1 && float.TryParse( args[0], out var maximum ) && maximum > 0f )
 			return RepairCap( maximum ).ToString();
 		if ( method == "holds-plan" && args.Length == 1 ) return Holds( FindPlayer( args[0] ), PlanId ) ? "1" : null;
+		if ( method == "building-access" && args.Length == 2 ) return CanEditBuilding( FindPlayer( args[0] ), args[1] ) ? "1" : "0";
 		if ( method == "removal-deadline" && args.Length == 1 && long.TryParse( args[0], out var placedAt ) )
 		{
 			long deadline = RemovalDeadline( placedAt );
@@ -295,7 +297,7 @@ public class BuildingTools : RustPlugin
 		if ( target == null || !target.IsValid() ) return;
 		if ( CallPlugin( "TriangleBuilding", "hammer-" + action, player.SteamId, payment, target.Id.ToString() ) == "1" ) return;
 
-		var native = OwnedNative( player, target );
+		var native = EditableNative( player, target );
 		if ( native == null ) return;
 		if ( action == "remove" )
 		{
@@ -333,15 +335,18 @@ public class BuildingTools : RustPlugin
 	void RepairTarget( RustPlayer player, GameObject target )
 	{
 		if ( CallPlugin( "TriangleBuilding", "hammer-repair", player.SteamId, "auto", target.Id.ToString() ) == "1" ) return;
-		var native = OwnedNative( player, target );
+		var native = EditableNative( player, target );
 		if ( native != null ) RepairNative( player, native );
 		else RepairObject( player, target );
 	}
 
-	StructurePiece OwnedNative( RustPlayer player, GameObject target )
+	bool CanEditBuilding( RustPlayer player, string owner ) => player != null && !string.IsNullOrEmpty( owner )
+		&& (owner == player.SteamId || (_config.ShareBuildingWithTeam && ServerConfig.TeamsOn && TeamOf( owner ).Contains( player.SteamId )));
+
+	StructurePiece EditableNative( RustPlayer player, GameObject target )
 	{
 		var native = target?.Components.GetInAncestorsOrSelf<StructurePiece>();
-		return native != null && OwnerOf( native.GameObject ) == player.SteamId ? native : null;
+		return native != null && CanEditBuilding( player, OwnerOf( native.GameObject ) ) ? native : null;
 	}
 
 	ItemDefinition NativeUpgrade( StructurePiece native )
@@ -390,7 +395,7 @@ public class BuildingTools : RustPlugin
 		if ( aim?.Target == null ) return;
 		string targetId = aim.Target.Id.ToString();
 		string status = CallPlugin( "TriangleBuilding", "hammer-status", player.SteamId, "auto", targetId );
-		var native = status == null ? OwnedNative( player, aim.Target ) : null;
+		var native = status == null ? EditableNative( player, aim.Target ) : null;
 		var repairable = status == null && native == null ? RepairableObject( player, aim.Target ) : null;
 		if ( native != null )
 		{
@@ -405,6 +410,7 @@ public class BuildingTools : RustPlugin
 		if ( native == null )
 			long.TryParse( CallPlugin( "TriangleBuilding", "hammer-removal-deadline", player.SteamId, "auto", targetId ), out removalDeadline );
 		else if ( native.PlacedBy == player.SteamId ) removalDeadline = RemovalDeadline( native.PlacedAt );
+		long.TryParse( CallPlugin( "TriangleBuilding", "hammer-rotation-deadline", player.SteamId, "auto", targetId ), out var rotationDeadline );
 		var gradeLabel = T( player, fields[0] );
 		var menu = new PluginMenu { Title = T( player, "Hammer" ), Icon = "handyman", Text = $"{gradeLabel} · {fields[1]}" };
 		var wheel = new PluginHudBlock { Css = "display: none", Text = $"hammer|{++_hammerRevision}|{gradeLabel}|{fields[1]}|{gesture}", Rows = new List<string>() };
@@ -415,7 +421,7 @@ public class BuildingTools : RustPlugin
 				: repairable != null ? ObjectRepairQuote( player, repairable ) : CallPlugin( "TriangleBuilding", "hammer-repair-quote", player.SteamId, "auto", targetId );
 		_hammerMenus[player.SteamId] = new BuildingHammerMenu
 		{
-			Target = aim.Target, Point = aim.Point, Gesture = gesture, RemovalDeadline = removalDeadline,
+			Target = aim.Target, Point = aim.Point, Gesture = gesture, RemovalDeadline = Math.Max( removalDeadline, rotationDeadline ),
 			CanRepair = repair?.EndsWith( "|1" ) == true
 		};
 		if ( repair != null ) AddHammerOption( menu, wheel, T( player, "Repair" ), "repair", repair, repairItem );
@@ -426,7 +432,7 @@ public class BuildingTools : RustPlugin
 			AddUpgradeOptions( player, menu, wheel, targetId, nativeUpgrade, targetTier, false );
 		if ( targetTier == "Timber" )
 			AddUpgradeOptions( player, menu, wheel, targetId, null, "Metal", true );
-		if ( removalDeadline > 0 && CallPlugin( "TriangleBuilding", "hammer-rotatable", player.SteamId, "auto", targetId ) == "1" )
+		if ( rotationDeadline > 0 )
 		{
 			var angle = CallPlugin( "TriangleBuilding", "hammer-rotation-angle", player.SteamId, "auto", targetId );
 			AddHammerOption( menu, wheel, T( player, angle == "120" ? "Rotate 120°" : "Rotate 90°" ), "rotate", " |1", "" );

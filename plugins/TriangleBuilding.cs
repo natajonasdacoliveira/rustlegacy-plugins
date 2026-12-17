@@ -116,6 +116,9 @@ public class TriangleBuilding : RustPlugin
 	readonly List<TriangleBuildingWallEnd> _wallEnds = new List<TriangleBuildingWallEnd>();
 	readonly Dictionary<string, TriangleBuildingSelection> _placing = new Dictionary<string, TriangleBuildingSelection>();
 	readonly Dictionary<string, TriangleBuildingPreview> _previews = new Dictionary<string, TriangleBuildingPreview>();
+	RustPlayer _checkedFoundationPlayer;
+	ItemDefinition _checkedFoundationItem;
+	Vector3 _checkedFoundationPosition;
 	TriangleBuildingConfig _config;
 	TriangleBuildingData _data;
 	Material _timber;
@@ -425,8 +428,7 @@ public class TriangleBuilding : RustPlugin
 		if ( selection.Plan ) SetTwig( piece );
 		piece.Id = _data.NextId;
 		var baseItem = ItemDatabase.Find( Icon( kind ) );
-		if ( baseItem == null || NoPlacementZone.Blocks( player.Scene, baseItem, piece.Position, Rotation.FromYaw( piece.Yaw ) )
-			|| !PluginHost.CanBuild( player, baseItem, piece.Position ) ) return;
+		if ( baseItem == null || !AllowsPlacement( player, baseItem, piece.Position, Rotation.FromYaw( piece.Yaw ) ) ) return;
 		CommitPiece( player, piece, ModelPath( kind ), cost, selection );
 	}
 
@@ -519,7 +521,7 @@ public class TriangleBuilding : RustPlugin
 		if ( candidate == null ) return;
 		var origin = candidate.Position - Vector3.Up * SquareDeckHeight( item );
 		var rotation = Rotation.FromYaw( candidate.Yaw );
-		if ( NoPlacementZone.Blocks( player.Scene, item, origin, rotation ) || !PluginHost.CanBuild( player, item, origin ) ) return;
+		if ( !AllowsPlacement( player, item, origin, rotation ) ) return;
 
 		var master = StructureMaster.Create( player.Scene, origin, candidate.Yaw );
 		if ( master == null || !master.IsValid() ) return;
@@ -1274,10 +1276,31 @@ public class TriangleBuilding : RustPlugin
 		return (offset - edge * fraction).LengthSquared;
 	}
 
+	bool AllowsPlacement( RustPlayer player, ItemDefinition item, Vector3 position, Rotation rotation )
+	{
+		if ( NoPlacementZone.Blocks( player.Scene, item, position, rotation ) ) return false;
+		if ( item.StructureType != StructureType.Foundation ) return PluginHost.CanBuild( player, item, position );
+
+		// The placement resolver already checked this foundation's exact footprint.
+		var previousPlayer = _checkedFoundationPlayer;
+		var previousItem = _checkedFoundationItem;
+		var previousPosition = _checkedFoundationPosition;
+		_checkedFoundationPlayer = player;
+		_checkedFoundationItem = item;
+		_checkedFoundationPosition = position;
+		try { return PluginHost.CanBuild( player, item, position ); }
+		finally
+		{
+			_checkedFoundationPlayer = previousPlayer;
+			_checkedFoundationItem = previousItem;
+			_checkedFoundationPosition = previousPosition;
+		}
+	}
+
 	public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 position )
 	{
 		if ( item.StructureType != StructureType.Foundation ) return null;
-		if ( _placing.ContainsKey( player.SteamId ) && _placing[player.SteamId].HeldItem == null ) return null;
+		if ( _checkedFoundationPlayer == player && _checkedFoundationItem == item && _checkedFoundationPosition == position ) return null;
 		var placer = player.Components.Get<BuildingPlacer>();
 		if ( placer != null )
 		{
@@ -1291,7 +1314,7 @@ public class TriangleBuilding : RustPlugin
 			if ( !IsManagedFoundation( piece ) || !_props.ContainsKey( piece.Id ) ) continue;
 			var offset = position - piece.Position;
 			if ( offset.WithZ( 0f ).Length > 220f ) continue;
-			var corners = Corners( piece.Position, piece.Yaw );
+			var corners = Footprint( piece );
 			if ( EdgeDistance( position, corners, out _, out _ ) >= HalfEdge - 0.25f ) continue;
 			return false;
 		}
@@ -1917,8 +1940,7 @@ public class TriangleBuilding : RustPlugin
 		if ( _props.Count >= MaxPieces || !Knows( player, selection.HeldItem.Title ) || !CanPlaceHeldPiece( player, selection ) ) return;
 		var item = selection.HeldItem;
 		var origin = RenderOrigin( piece );
-		if ( NoPlacementZone.Blocks( player.Scene, item, origin, Rotation.FromYaw( piece.Yaw ) )
-			|| !PluginHost.CanBuild( player, item, origin ) ) return;
+		if ( !AllowsPlacement( player, item, origin, Rotation.FromYaw( piece.Yaw ) ) ) return;
 		piece.Id = _data.NextId;
 		if ( selection.Plan ) SetTwig( piece );
 		CommitPiece( player, piece, PlacedModel( piece ), null, selection );

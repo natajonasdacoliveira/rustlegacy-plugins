@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using RustLegacy;
 using Sandbox;
@@ -19,14 +20,26 @@ if ( Game.ActiveScene != null && !Networking.IsDedicatedServer )
 public class LootAroundInventory : Component
 {
 	const string RangeKey = "LootAround.range\t";
+	const string NearbyKey = "LootAround.nearby\t";
+	const double CommandInterval = 0.17d;
 	InventoryScreen _inventory;
 	Panel _shelf;
 	Panel _grid;
-	List<LootAroundTile> _items;
+	Panel _cellRoot;
+	RposCell _firstCell;
+	RposCell _secondCell;
+	readonly Dictionary<int, ItemIcon> _icons = new Dictionary<int, ItemIcon>();
+	readonly Queue<int> _takes = new Queue<int>();
+	List<string> _rows;
+	string _payload;
+	string _session;
+	string _shelfLayout;
+	string _gridLayout;
 	int _tileWidth;
 	int _tileHeight;
-	double _nextRefresh;
-	double _nextClick;
+	double _nextLayout;
+	double _nextCommand;
+	double _nextWatch;
 
 	protected override void OnUpdate()
 	{
@@ -34,62 +47,85 @@ public class LootAroundInventory : Component
 		if ( _inventory == null || !_inventory.IsValid() ) _inventory = Scene.GetAllComponents<InventoryScreen>().FirstOrDefault();
 		if ( player == null || player.IsDead || PauseMenu.IsPaused || _inventory?.Open != true || _inventory.Panel == null )
 		{
-			Hide();
+			Close();
 			return;
 		}
-		if ( RealTime.NowDouble < _nextRefresh ) return;
-		_nextRefresh = RealTime.NowDouble + 0.20d;
-		var rangeBlock = player.PluginBlocks.FirstOrDefault( block => block.StartsWith( RangeKey ) );
-		if ( rangeBlock == null ) { Hide(); return; }
-		var config = Json.Deserialize<PluginHudBlock>( rangeBlock.Substring( RangeKey.Length ) );
-		if ( config == null || !int.TryParse( config.Text, out var range ) ) { Hide(); return; }
-		var eye = player.Controller.EyePosition;
-		var nearby = Scene.GetAllComponents<LootSack>()
-			.Where( bag => bag.IsDropBag && bag.Components.Get<ItemContainer>()?.IsEmpty == false && !Rooms.Apart( player.GameObject, bag.GameObject ) )
-			.Where( bag => (bag.WorldPosition + Vector3.Up * 6f - eye).LengthSquared <= range * range )
-			.Where( bag => !Scene.Trace.Ray( eye, bag.WorldPosition + Vector3.Up * 6f ).IgnoreGameObjectHierarchy( player.GameObject ).IgnoreGameObjectHierarchy( bag.GameObject ).Run().Hit )
-			.OrderBy( bag => (bag.WorldPosition - eye).LengthSquared ).ToArray();
-		if ( nearby.Length == 0 ) { Hide(); return; }
+		bool enabled = false;
+		string payload = null;
+		foreach ( var line in player.PluginBlocks )
+		{
+			if ( line.StartsWith( RangeKey ) ) enabled = true;
+			else if ( line.StartsWith( NearbyKey ) ) payload = line;
+		}
+		if ( !enabled ) { Close(); return; }
+		_session ??= Guid.NewGuid().ToString( "N" );
+		double now = RealTime.NowDouble;
+		SendRequest( player, now );
+		bool changed = payload != _payload;
+		if ( changed )
+		{
+			_payload = payload;
+			var block = payload == null ? null : Json.Deserialize<PluginHudBlock>( payload.Substring( NearbyKey.Length ) );
+			_rows = block?.Text == _session ? block.Rows : null;
+		}
+		if ( _rows == null || _rows.Count == 0 ) { HideShelf(); return; }
+		if ( !changed && now < _nextLayout ) return;
+		_nextLayout = now + 0.20d;
 
 		var root = _inventory.Panel;
-		var cells = root.Descendants.OfType<RposCell>()
-			.Where( cell => cell.Owner == _inventory && cell.Ref.Box == InventoryScreen.Box.Inv && cell.IsVisible )
-			.OrderBy( cell => cell.Ref.Slot ).Take( 2 ).ToArray();
-		if ( cells.Length == 0 || cells[0].Box.Rect.Width < 1f ) { Hide(); return; }
-		var firstCell = cells[0].Box.Rect;
-		var inventoryBody = cells[0].Parent.Children.FirstOrDefault( panel => panel.HasClass( "body" ) ) ?? cells[0].Parent;
+		if ( _cellRoot != root || _firstCell == null || !_firstCell.IsValid || !_firstCell.IsVisible )
+		{
+			_cellRoot = root;
+			var cells = root.Descendants.OfType<RposCell>()
+				.Where( cell => cell.Owner == _inventory && cell.Ref.Box == InventoryScreen.Box.Inv && cell.IsVisible )
+				.OrderBy( cell => cell.Ref.Slot ).Take( 2 ).ToArray();
+			_firstCell = cells.FirstOrDefault();
+			_secondCell = cells.Skip( 1 ).FirstOrDefault();
+		}
+		if ( _firstCell == null || _firstCell.Box.Rect.Width < 1f ) { HideShelf(); return; }
+		var firstCell = _firstCell.Box.Rect;
+		var inventoryBody = _firstCell.Parent.Children.FirstOrDefault( panel => panel.HasClass( "body" ) ) ?? _firstCell.Parent;
 		var body = inventoryBody.Box.Rect;
 		float scale = root.ScaleFromScreen;
 		int tileWidth = (int)Math.Round( firstCell.Width * scale );
 		int tileHeight = (int)Math.Round( firstCell.Height * scale );
-		var items = GroupItems( player.Inventory, nearby );
-		if ( items.Count == 0 ) { Hide(); return; }
-		if ( _shelf == null || !_shelf.IsValid || _shelf.Parent != root ) CreateShelf( root );
-		if ( ItemsChanged( items ) || _tileWidth != tileWidth || _tileHeight != tileHeight )
+		bool create = _shelf == null || !_shelf.IsValid || _shelf.Parent != root;
+		if ( create ) CreateShelf( root );
+		bool resized = _tileWidth != tileWidth || _tileHeight != tileHeight;
+		_tileWidth = tileWidth;
+		_tileHeight = tileHeight;
+		if ( changed || create ) UpdateItems();
+		if ( resized )
 		{
-			_items = items;
-			_tileWidth = tileWidth;
-			_tileHeight = tileHeight;
-			_grid.DeleteChildren( true );
-			foreach ( var tile in items ) AddItem( player, tile );
+			foreach ( var icon in _icons.Values ) SizeCell( icon.Parent );
 		}
 
-		int gap = cells.Length > 1 ? Math.Max( 0, (int)Math.Round( (cells[1].Box.Rect.Left - firstCell.Right) * scale ) ) : 10;
-		Dock( root.Box.Rect, body, firstCell, scale, gap, items.Count );
+		int gap = _secondCell?.IsValid == true ? Math.Max( 0, (int)Math.Round( (_secondCell.Box.Rect.Left - firstCell.Right) * scale ) ) : 10;
+		Dock( root.Box.Rect, body, firstCell, scale, gap, _icons.Count );
 	}
 
-	bool ItemsChanged( List<LootAroundTile> items )
+	void SendRequest( RustPlayer player, double now )
 	{
-		if ( _items == null || _items.Count != items.Count ) return true;
-		for ( int i = 0; i < items.Count; i++ )
-			if ( items[i].Bag != _items[i].Bag || items[i].Slot != _items[i].Slot || !items[i].Stack.Equals( _items[i].Stack ) )
-				return true;
-		return false;
+		if ( now < _nextCommand ) return;
+		while ( _takes.Count > 0 )
+		{
+			int token = _takes.Dequeue();
+			if ( !_icons.ContainsKey( token ) ) continue;
+			_nextCommand = now + CommandInterval;
+			player.RequestPluginCommand( $"/lootaroundtake {_session} {token}" );
+			return;
+		}
+		if ( now >= _nextWatch )
+		{
+			_nextWatch = now + (_rows == null ? 0.60d : 2d);
+			_nextCommand = now + CommandInterval;
+			player.RequestPluginCommand( $"/lootaroundview {_session}" );
+		}
 	}
 
 	void CreateShelf( Panel root )
 	{
-		Hide();
+		HideShelf();
 		_shelf = root.AddChild<Panel>( "loot-around" );
 		_shelf.Style.Set( "position: absolute; flex-direction: column; background-color: #2d2b2b; pointer-events: all;" );
 		var title = _shelf.AddChild<Label>();
@@ -101,6 +137,7 @@ public class LootAroundInventory : Component
 
 	void Dock( Rect viewport, Rect body, Rect firstCell, float scale, int gap, int itemCount )
 	{
+		if ( itemCount == 0 || _tileWidth <= 0 ) { HideShelf(); return; }
 		int width = (int)Math.Round( body.Width * scale );
 		int left = (int)Math.Round( (body.Left - viewport.Left) * scale );
 		int padding = Math.Max( 6, (int)Math.Round( (firstCell.Left - body.Left) * scale ) );
@@ -108,67 +145,78 @@ public class LootAroundInventory : Component
 		int columns = Math.Max( 1, (width - 2 * padding + gap) / (_tileWidth + gap) );
 		int rows = Math.Min( 2, (itemCount + columns - 1) / columns );
 		int gridHeight = Math.Min( rows * _tileHeight + (rows - 1) * gap, topOfInventory - 52 );
-		if ( gridHeight <= 0 ) { Hide(); return; }
-		_grid.Style.Set( $"height: {gridHeight}px; gap: {gap}px;" );
-		_shelf.Style.Set( $"left: {left}px; top: {topOfInventory - gridHeight - 52}px; width: {width}px; padding: 10px {padding}px;" );
+		if ( gridHeight <= 0 ) { HideShelf(); return; }
+		string grid = $"height: {gridHeight}px; gap: {gap}px;";
+		string shelf = $"left: {left}px; top: {topOfInventory - gridHeight - 52}px; width: {width}px; padding: 10px {padding}px;";
+		if ( _gridLayout != grid ) _grid.Style.Set( _gridLayout = grid );
+		if ( _shelfLayout != shelf ) _shelf.Style.Set( _shelfLayout = shelf );
 	}
 
-	List<LootAroundTile> GroupItems( PlayerInventory inventory, LootSack[] bags )
+	void UpdateItems()
 	{
-		var tiles = new List<LootAroundTile>();
-		var grouped = new Dictionary<ItemStack, LootAroundTile>();
-		foreach ( var bag in bags )
+		var seen = new HashSet<int>();
+		foreach ( var row in _rows )
 		{
-			var contents = bag.Components.Get<ItemContainer>();
-			for ( int slot = 0; slot < contents.SlotCount; slot++ )
-			{
-				var stack = contents.Get( slot );
-				if ( stack.IsEmpty || stack.Definition == null ) continue;
-				bool stackable = inventory.StackLimit( stack.Definition ) > 1;
-				var item = stack.WithAmount( 1 );
-				if ( stackable && grouped.TryGetValue( item, out var existing ) )
-				{
-					existing.Stack = existing.Stack.WithAmount( existing.Stack.Amount + stack.Amount );
-					continue;
-				}
-				var tile = new LootAroundTile { Stack = stack, Bag = bag.GameObject.Id, Slot = slot };
-				tiles.Add( tile );
-				if ( stackable ) grouped.Add( item, tile );
-			}
+			var fields = row.Split( '|' );
+			if ( fields.Length != 9 || !int.TryParse( fields[0], out int token ) || !int.TryParse( fields[1], out int amount )
+				|| !int.TryParse( fields[2], out int item ) || !int.TryParse( fields[3], out int data ) || !int.TryParse( fields[4], out int variant )
+				|| !float.TryParse( fields[5], NumberStyles.Float, CultureInfo.InvariantCulture, out float wear )
+				|| !float.TryParse( fields[6], NumberStyles.Float, CultureInfo.InvariantCulture, out float maxWear )
+				|| !int.TryParse( fields[7], out int mods ) || !int.TryParse( fields[8], out int modSlotRoll ) ) continue;
+			var stack = new ItemStack( item, amount, data ) { Variant = variant, Wear = wear, MaxWear = maxWear, Mods = (WeaponModFlags)mods, ModSlotRoll = modSlotRoll };
+			if ( stack.IsEmpty || stack.Definition == null ) continue;
+			seen.Add( token );
+			if ( !_icons.TryGetValue( token, out var icon ) ) _icons[token] = icon = AddItem( token );
+			if ( !icon.Stack.Equals( stack ) ) icon.Stack = stack;
 		}
-		return tiles;
+		foreach ( int token in _icons.Keys.Where( token => !seen.Contains( token ) ).ToArray() )
+		{
+			_icons[token].Parent.Delete( true );
+			_icons.Remove( token );
+		}
 	}
 
-	void AddItem( RustPlayer player, LootAroundTile tile )
+	ItemIcon AddItem( int token )
 	{
 		var cell = _grid.AddChild<Panel>( "loot-around-slot" );
-		cell.Style.Set( $"width: {_tileWidth}px; height: {_tileHeight}px; flex-shrink: 0; background-color: #1e1e1e; cursor: pointer;" );
+		cell.Style.Set( "flex-shrink: 0; background-color: #1e1e1e; cursor: pointer;" );
+		SizeCell( cell );
 		var icon = cell.AddChild<ItemIcon>();
-		icon.Stack = tile.Stack;
 		icon.Style.Set( "width: 100%; height: 100%; pointer-events: none;" );
 		cell.AddEventListener( "onclick", e =>
 		{
 			e.StopPropagation();
-			if ( RealTime.NowDouble < _nextClick ) return;
-			_nextClick = RealTime.NowDouble + 0.17d;
-			player.RequestPluginCommand( $"/lootaround {tile.Bag} {tile.Slot} {tile.Stack.ItemId} {tile.Stack.Variant}" );
+			if ( !_takes.Contains( token ) ) _takes.Enqueue( token );
 		} );
+		return icon;
 	}
 
-	void Hide()
+	void SizeCell( Panel cell ) => cell.Style.Set( $"width: {_tileWidth}px; height: {_tileHeight}px;" );
+
+	void HideShelf()
 	{
 		if ( _shelf != null && _shelf.IsValid ) _shelf.Delete( true );
 		_shelf = null;
 		_grid = null;
-		_items = null;
+		_shelfLayout = null;
+		_gridLayout = null;
+		_icons.Clear();
 	}
 
-	protected override void OnDestroy() => Hide();
-}
+	void Close()
+	{
+		if ( _session == null ) return;
+		_session = null;
+		_payload = null;
+		_rows = null;
+		_cellRoot = null;
+		_firstCell = null;
+		_secondCell = null;
+		_takes.Clear();
+		_nextWatch = 0;
+		_nextLayout = 0;
+		HideShelf();
+	}
 
-public class LootAroundTile
-{
-	public ItemStack Stack { get; set; }
-	public Guid Bag { get; set; }
-	public int Slot { get; set; }
+	protected override void OnDestroy() => Close();
 }

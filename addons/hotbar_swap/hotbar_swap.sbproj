@@ -1,0 +1,11 @@
+{
+  "Title": "Hotbar Swap",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "hotbar_swap",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx",
+  "Metadata": { "ParentPackage": "redfive.rustlegacy" }
+}

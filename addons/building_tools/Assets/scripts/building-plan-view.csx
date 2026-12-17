@@ -5,6 +5,9 @@ using Sandbox;
 
 if ( Game.ActiveScene != null && !Networking.IsDedicatedServer )
 {
+	// Older versions put the rig under the camera, where it could outlive a reload.
+	foreach ( var existing in Game.ActiveScene.FindAllWithTag( "building-plan-rig-local" ) )
+		if ( existing.Name == "Building Plan Rig" ) existing.Destroy();
 	foreach ( var existing in Game.ActiveScene.FindAllWithTag( "building-plan-view-local" ) )
 		if ( existing.Name == "Building Plan View" ) existing.Destroy();
 
@@ -32,19 +35,15 @@ public class BuildingPlanView : Component
 	protected override void OnUpdate()
 	{
 		var player = RustPlayer.Local;
-		bool equipped = player != null && !player.IsDead && player.Inventory?.ActiveStack.Definition?.DisplayTitle == "Building Plan";
+		bool equipped = HoldingPlan( player );
 		if ( !equipped ) _held = false;
-
-		var camera = Scene.Camera;
-		if ( !equipped || PauseMenu.IsPaused || Game.IsPaused || Game.IsMainMenuVisible || camera == null
-			|| (player.Controller.EyePosition - camera.WorldPosition).LengthSquared >= 576f )
+		if ( !equipped || !CanShow( player, Scene.Camera ) )
 		{
 			SetVisible( false );
 			return;
 		}
 
-		if ( !_rig.IsValid() && !CreateView( camera.GameObject ) ) return;
-		if ( _rig.Parent != camera.GameObject ) _rig.SetParent( camera.GameObject, false );
+		if ( !_rig.IsValid() && !CreateView() ) return;
 		SetVisible( true );
 		if ( !_held )
 		{
@@ -55,7 +54,18 @@ public class BuildingPlanView : Component
 
 	protected override void OnPreRender()
 	{
-		if ( !_rig.IsValid() || !_hands.Enabled ) return;
+		if ( !_rig.IsValid() || !_rig.Enabled ) return;
+		var player = RustPlayer.Local;
+		var camera = Scene.Camera;
+		// Belt input can change the active slot after this component's update.
+		if ( !HoldingPlan( player ) || !CanShow( player, camera ) )
+		{
+			SetVisible( false );
+			return;
+		}
+		_rig.WorldPosition = camera.WorldPosition;
+		_rig.WorldRotation = camera.WorldRotation;
+
 		var grip = new Vector3( 32f, -15f, -12f );
 		if ( _hands.TryGetBoneTransformAnimation( _propBone, out var bone ) )
 		{
@@ -69,12 +79,15 @@ public class BuildingPlanView : Component
 		_secondLeaf.LocalRotation = _paperRotation;
 	}
 
+	bool HoldingPlan( RustPlayer player ) => player != null && !player.IsDead
+		&& player.Inventory?.ActiveStack.Definition?.DisplayTitle == "Building Plan";
+
+	bool CanShow( RustPlayer player, CameraComponent camera ) => camera != null && !PauseMenu.IsPaused && !Game.IsPaused
+		&& !Game.IsMainMenuVisible && (player.Controller.EyePosition - camera.WorldPosition).LengthSquared < 576f;
+
 	void SetVisible( bool enabled )
 	{
-		if ( !_rig.IsValid() || _hands.Enabled == enabled ) return;
-		_hands.Enabled = enabled;
-		_firstLeaf.Enabled = enabled;
-		_secondLeaf.Enabled = enabled;
+		if ( _rig.IsValid() && _rig.Enabled != enabled ) _rig.Enabled = enabled;
 	}
 
 	void Play( string name, bool loop )
@@ -85,7 +98,7 @@ public class BuildingPlanView : Component
 		sequence.Time = 0f;
 	}
 
-	bool CreateView( GameObject camera )
+	bool CreateView()
 	{
 		var hammer = ItemVariants.Find( "buildingtools_hammer" );
 		if ( hammer == null ) return false;
@@ -103,7 +116,7 @@ public class BuildingPlanView : Component
 		var paper = Material.Load( "materials/default/white.vmat" ).CreateCopy( "building_plan_paper" );
 		paper.Set( "g_tColor", texture );
 
-		_rig = CreatePart( camera, "Building Plan Rig" );
+		_rig = CreatePart( GameObject, "Building Plan Rig" );
 		_rig.Tags.Add( "building-plan-rig-local" );
 		_held = false;
 		var arms = CreatePart( _rig, "Building Plan Hands" );

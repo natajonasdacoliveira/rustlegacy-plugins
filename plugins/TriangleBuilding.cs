@@ -1863,15 +1863,23 @@ public class TriangleBuilding : RustPlugin
 			if ( !roof && !IsManagedFoundation( floor ) ) return null;
 			triangle = !floor.Square;
 			center = floor.Position;
-			if ( roof ) center += Vector3.Up * (_props[floor.Id].Components.Get<ModelRenderer>()?.Model?.Bounds.Maxs.z ?? 157f);
+			if ( roof )
+			{
+				var model = _props[floor.Id].Components.Get<ModelRenderer>()?.Model;
+				float top = model?.PhysicsBounds.Maxs.z ?? 157f;
+				if ( !float.IsFinite( top ) || Math.Abs( top ) > 320f ) return null;
+				center += Vector3.Up * top;
+			}
 			yaw = floor.Yaw;
 		}
 		else if ( native?.Definition?.PlaceModel != null && (native.Type == StructureType.Foundation || nativeCeiling) && OwnerOf( native.GameObject ) == player.SteamId )
 		{
-			center = nativeCeiling ? native.WorldPosition + Vector3.Up * native.Definition.PlaceModel.Bounds.Maxs.z : SquareTop( native );
+			center = nativeCeiling ? native.WorldPosition + Vector3.Up * native.Definition.PlaceModel.PhysicsBounds.Maxs.z : SquareTop( native );
 			yaw = native.WorldRotation.Yaw();
 		}
 		else return null;
+		float distance = (center - player.WorldPosition).LengthSquared;
+		if ( !float.IsFinite( distance ) || distance > 290f * 290f ) return null;
 		if ( triangle && !HasModel( TriangleTraversalModel( item.StructureType ), true ) ) return null;
 		foreach ( var existing in _data.Pieces )
 		{

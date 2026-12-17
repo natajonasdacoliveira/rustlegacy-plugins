@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using RustLegacy;
+using Sandbox;
+
+if ( Game.ActiveScene != null && !Networking.IsDedicatedServer )
+{
+	foreach ( var existing in Game.ActiveScene.FindAllWithTag( "twig-building-view-local" ) )
+		existing.Destroy();
+	foreach ( var existing in Game.ActiveScene.FindAllWithTag( "twig-building-local-render" ) )
+	{
+		var stock = existing.Parent?.Components.Get<ModelRenderer>();
+		if ( stock != null )
+		{
+			stock.Enabled = true;
+			stock.RenderType = ModelRenderer.ShadowRenderType.On;
+		}
+		existing.Destroy();
+	}
+
+	var twigViewObject = Game.ActiveScene.CreateObject();
+	twigViewObject.Name = "Twig Building View";
+	twigViewObject.Tags.Add( "twig-building-view-local" );
+	twigViewObject.NetworkMode = NetworkMode.Never;
+	twigViewObject.Flags = GameObjectFlags.NotSaved;
+	twigViewObject.Components.Create<TwigBuildingView>();
+}
+
+public class TwigBuildingVisual
+{
+	public PluginProp Piece { get; set; }
+	public ModelRenderer Stock { get; set; }
+	public ModelRenderer.ShadowRenderType StockShadows { get; set; }
+	public GameObject Branches { get; set; }
+}
+
+public class TwigBuildingView : Component
+{
+	const float HalfEdge = 98.425f;
+	const float InnerRadius = 56.8257f;
+	readonly List<TwigBuildingVisual> _visuals = new List<TwigBuildingVisual>();
+	readonly Dictionary<string, Model> _models = new Dictionary<string, Model>();
+	Material _bark;
+	double _nextUpdate;
+
+	protected override void OnUpdate()
+	{
+		if ( RealTime.NowDouble < _nextUpdate ) return;
+		_nextUpdate = RealTime.NowDouble + 0.16d;
+		if ( _bark == null )
+		{
+			const string path = "ui/icons/legacy_construction/twig_bark.png";
+			if ( !FileSystem.Mounted.FileExists( path ) ) return;
+			var texture = Texture.Load( path );
+			if ( texture == null || texture.IsError ) return;
+			_bark = Material.Load( "materials/default/white.vmat" ).CreateCopy( "construction_twig_bark" );
+			_bark.Set( "g_tColor", texture );
+		}
+
+		for ( int i = _visuals.Count - 1; i >= 0; i-- )
+		{
+			var visual = _visuals[i];
+			if ( IsTwig( visual.Piece ) && visual.Branches.IsValid() && visual.Stock.IsValid() )
+			{
+				if ( visual.Stock.RenderType != ModelRenderer.ShadowRenderType.ShadowsOnly )
+					visual.Stock.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
+				continue;
+			}
+			Restore( visual );
+			_visuals.RemoveAt( i );
+		}
+
+		foreach ( var prop in Scene.GetAllComponents<PluginProp>() )
+		{
+			if ( !IsTwig( prop ) || _visuals.Exists( visual => visual.Piece == prop ) ) continue;
+			var stock = prop.Components.Get<ModelRenderer>();
+			if ( stock == null || stock.Model == null || stock.Model.IsError || !stock.Enabled ) continue;
+			if ( !_models.ContainsKey( prop.Asset ) ) _models[prop.Asset] = MakeModel( prop.Asset );
+			var replacement = _models[prop.Asset];
+
+			var branches = Scene.CreateObject();
+			branches.Name = "Twig " + prop.Asset;
+			branches.NetworkMode = NetworkMode.Never;
+			branches.Tags.Add( "twig-building-local-render" );
+			branches.Flags = GameObjectFlags.NotSaved;
+			branches.SetParent( prop.GameObject, false );
+			branches.LocalTransform = new Transform( Vector3.Zero, Rotation.Identity, Vector3.One );
+			var renderer = branches.Components.Create<ModelRenderer>();
+			renderer.Model = replacement ?? stock.Model;
+			if ( replacement == null ) renderer.MaterialOverride = _bark;
+			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+			_visuals.Add( new TwigBuildingVisual { Piece = prop, Stock = stock, Branches = branches, StockShadows = stock.RenderType } );
+			stock.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
+		}
+	}
+
+	bool IsTwig( PluginProp prop ) =>
+		prop != null && prop.IsValid() && prop.Plugin == "TriangleBuilding" && prop.Solid && !string.IsNullOrEmpty( prop.Asset )
+			&& string.Equals( prop.Tint, "#ae9167", StringComparison.OrdinalIgnoreCase );
+
+	void Restore( TwigBuildingVisual visual )
+	{
+		if ( visual.Stock.IsValid() ) visual.Stock.RenderType = visual.StockShadows;
+		if ( visual.Branches.IsValid() ) visual.Branches.Destroy();
+	}
+
+	protected override void OnDestroy()
+	{
+		foreach ( var visual in _visuals ) Restore( visual );
+		_visuals.Clear();
+	}
+
+	Model MakeModel( string asset )
+	{
+		var geometry = new TwigMesh();
+		if ( asset.EndsWith( "/wood_wall.vmdl" ) )
+			WallPanel( geometry, -88f, 88f, 0f, 155f );
+		else if ( asset.EndsWith( "/wood_doorway.vmdl" ) )
+		{
+			WallPanel( geometry, -91f, -39f, 0f, 155f );
+			WallPanel( geometry, 39f, 91f, 0f, 155f );
+			WallPanel( geometry, -39f, 39f, 110f, 155f );
+		}
+		else if ( asset.EndsWith( "/wood_window.vmdl" ) )
+		{
+			WallPanel( geometry, -88f, 88f, 0f, 63f );
+			WallPanel( geometry, -88f, 88f, 120f, 155f );
+			WallPanel( geometry, -88f, -54f, 63f, 120f );
+			WallPanel( geometry, 54f, 88f, 63f, 120f );
+		}
+		else if ( asset.EndsWith( "/wood_pillar.vmdl" ) )
+		{
+			geometry.Branch( new Vector3( -4f, -3f, 0f ), new Vector3( -3f, -5f, 154f ), 4.8f );
+			geometry.Branch( new Vector3( 5f, -3f, -2f ), new Vector3( 3f, -1f, 152f ), 5f );
+			geometry.Branch( new Vector3( -3f, 5f, 0f ), new Vector3( -5f, 4f, 153f ), 5.1f );
+			geometry.Branch( new Vector3( 5f, 5f, 0f ), new Vector3( 4f, 4f, 155f ), 4.8f );
+		}
+		else if ( asset.EndsWith( "/wood_foundation.vmdl" ) || asset.EndsWith( "/wood_ceiling.vmdl" ) )
+			Deck( geometry, 154f, false, asset.EndsWith( "/wood_foundation.vmdl" ) );
+		else if ( asset == "models/triangular_building/foundation.vmdl" || asset == "models/triangular_building/roof.vmdl" )
+		{
+			bool foundation = asset.EndsWith( "/foundation.vmdl" );
+			Deck( geometry, foundation ? -3f : 154f, true, foundation );
+		}
+		return geometry.Build( _bark );
+	}
+
+	void WallPanel( TwigMesh geometry, float left, float right, float bottom, float top )
+	{
+		int columns = Math.Max( 2, (int)Math.Ceiling( (right - left) / 7f ) );
+		float spacing = (right - left) / columns;
+		for ( int i = 0; i < columns; i++ )
+		{
+			var x = left + spacing * (i + 0.5f);
+			var bend = (float)Math.Sin( i * 2.7 ) * 2.8f;
+			var depth = (float)Math.Sin( i * 4.1 ) * 1.8f;
+			geometry.Branch( new Vector3( x - bend, depth, bottom ), new Vector3( x + bend, -depth, top ), spacing * 0.49f );
+		}
+
+		geometry.Branch( new Vector3( left, -3f, bottom + 4f ), new Vector3( right, -3f, bottom + 5f ), 3.7f );
+		geometry.Branch( new Vector3( left, 3f, top - 5f ), new Vector3( right, 3f, top - 4f ), 3.9f );
+		geometry.Branch( new Vector3( left, -4f, bottom + 7f ), new Vector3( right, -5f, top - 7f ), 3.2f );
+		if ( right - left > 95f && top - bottom > 80f )
+			geometry.Branch( new Vector3( right, 5f, bottom + 8f ), new Vector3( left, 4f, top - 9f ), 3.2f );
+	}
+
+	void Deck( TwigMesh geometry, float surface, bool triangle, bool foundation )
+	{
+		float south = triangle ? -InnerRadius : -HalfEdge;
+		float north = triangle ? InnerRadius * 2f : HalfEdge;
+		int rows = (int)Math.Ceiling( (north - south) / 8f );
+		float spacing = (north - south) / rows;
+		for ( int i = 0; i < rows; i++ )
+		{
+			float y = south + spacing * (i + 0.5f);
+			float half = triangle ? HalfEdge * (north - y) / (north - south) : HalfEdge;
+			float bend = (float)Math.Sin( i * 1.7 ) * 1.2f;
+			geometry.Branch( new Vector3( -half, y, surface + bend ), new Vector3( half, y, surface - bend ), spacing * 0.49f );
+		}
+		var corners = new List<Vector3>
+		{
+			new Vector3( -HalfEdge, south, surface - 5f ),
+			new Vector3( HalfEdge, south, surface - 5f )
+		};
+		if ( triangle ) corners.Add( new Vector3( 0f, north, surface - 5f ) );
+		else
+		{
+			corners.Add( new Vector3( HalfEdge, north, surface - 5f ) );
+			corners.Add( new Vector3( -HalfEdge, north, surface - 5f ) );
+		}
+		for ( int i = 0; i < corners.Count; i++ )
+		{
+			var a = corners[i];
+			var b = corners[(i + 1) % corners.Count];
+			geometry.Branch( a, b, 4.3f );
+			if ( !foundation ) continue;
+			geometry.Branch( a - Vector3.Up * 21f, b, 4f );
+			geometry.Branch( b - Vector3.Up * 21f, b, 4.4f );
+			geometry.Branch( a - Vector3.Up * 15f, b - Vector3.Up * 14f, 4.2f );
+		}
+	}
+}
+
+public class TwigMesh
+{
+	const int Sides = 6;
+	readonly List<Vertex> _vertices = new List<Vertex>();
+	readonly List<int> _indices = new List<int>();
+
+	public void Branch( Vector3 start, Vector3 end, float radius )
+	{
+		var axis = (end - start).Normal;
+		if ( radius <= 0f || axis.LengthSquared == 0f ) return;
+		var reference = Math.Abs( axis.z ) < 0.95f ? Vector3.Up : Vector3.Forward;
+		var left = Vector3.Cross( axis, reference ).Normal;
+		var up = Vector3.Cross( axis, left ).Normal;
+		float repeat = (end - start).Length / 48f;
+		int first = _vertices.Count;
+		for ( int i = 0; i <= Sides; i++ )
+		{
+			double angle = i * 2d * Math.PI / Sides;
+			var normal = left * (float)Math.Cos( angle ) + up * (float)Math.Sin( angle );
+			float u = (float)i / Sides;
+			_vertices.Add( new Vertex( start + normal * radius, normal, axis, new Vector4( u, 0f, 0f, 0f ) ) );
+			_vertices.Add( new Vertex( end + normal * (radius * 0.84f), normal, axis, new Vector4( u, repeat, 0f, 0f ) ) );
+			if ( i == Sides ) continue;
+			int a = first + i * 2;
+			_indices.AddRange( new[] { a, a + 2, a + 1, a + 1, a + 2, a + 3 } );
+		}
+	}
+
+	public Model Build( Material material )
+	{
+		if ( _vertices.Count == 0 ) return null;
+		var mesh = new Mesh( material );
+		mesh.CreateVertexBuffer( _vertices.Count, Vertex.Layout, _vertices );
+		mesh.CreateIndexBuffer( _indices.Count, _indices );
+		return Model.Builder.AddMesh( mesh ).Create();
+	}
+}

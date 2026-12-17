@@ -1,0 +1,13 @@
+{
+  "Title": "BuildWheel Radial",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "buildwheel-radial",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx\nmodels/triangular_building/*.vmdl\nmaterials/triangular_building/*.vmat\nui/icons/legacy_construction/*.png",
+  "Metadata": {
+    "ParentPackage": "redfive.rustlegacy"
+  }
+}

@@ -232,7 +232,8 @@ public class BuildingTools : RustPlugin
 		_config.BlockStructureCrafting && Ready() && IsConstruction( item ) ? false : (bool?)null;
 
 	public override bool? CanHoldItem( RustPlayer player, ItemDefinition item ) =>
-		_config.BlockStructureCrafting && Ready() && IsConstruction( item ) ? false : (bool?)null;
+		_config.BlockStructureCrafting && Ready() && IsConstruction( item )
+		&& !(item.StructureType == StructureType.Foundation && CallPlugin( "SnapAssist", "equipped-foundations" ) == "1") ? false : (bool?)null;
 
 	public override string OnPluginCall( string method, string[] args )
 	{

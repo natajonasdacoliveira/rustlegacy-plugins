@@ -73,10 +73,10 @@ public class BaseWorkbench : RustPlugin
 				layout.AddStructure( piece.Definition, piece.WorldPosition, piece.WorldRotation, piece.GameObject );
 		}
 
-		// TriangleBuilding's placed props are networked even on a host without the client HUD.
+		// Construction plugins expose their placed pieces as solid networked props.
 		foreach ( var prop in player.Scene.GetAllComponents<PluginProp>() )
 		{
-			if ( !prop.IsValid() || !prop.Solid || prop.Plugin != "TriangleBuilding" ) continue;
+			if ( !prop.IsValid() || !prop.Solid || (prop.Plugin != "TriangleBuilding" && prop.Plugin != "NoPillars") ) continue;
 			if ( Rooms.Apart( player.GameObject, prop.GameObject ) ) continue;
 
 			switch ( prop.Asset )

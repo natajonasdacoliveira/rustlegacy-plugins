@@ -1,3 +1,4 @@
+// CraftSprint. Tested with Rust Legacy on s&box, assembly 0.0.101.0.
 using System;
 using System.Collections.Generic;
 using RustLegacy;
@@ -74,8 +75,8 @@ public class CraftSprint : RustPlugin
 
 	void Apply( RustPlayer player, bool strafing )
 	{
-		float scale = strafing ? ServerConfig.SprintStrafe : 1f;
-		float factor = (ServerConfig.EasyCrafting ? 2f : 4f) * scale;
+		float sprintBonus = strafing ? ServerConfig.SprintStrafe : 1f;
+		float factor = (ServerConfig.EasyCrafting ? 1f : 2f) * (1f + sprintBonus);
 		var current = player.PluginMovement;
 		if ( !_movement.TryGetValue( player, out var movement ) ) _movement[player] = movement = new CraftSprintMovement { Original = current, Applied = current };
 		else if ( current != movement.Applied ) movement.Original = current;

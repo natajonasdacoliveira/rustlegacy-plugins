@@ -8,7 +8,26 @@ public class BuildingToolsConfig
 {
 	public int TwigWoodPercent { get; set; } = 25;
 	public int TwigHealth { get; set; } = 25;
+	public int BindSlot { get; set; } = 2;
+	public bool UseRadialAddon { get; set; } = true;
+	public int WoodRecipePercent { get; set; } = 100;
+	public int MetalRecipePercent { get; set; } = 100;
+	public int PlacementEditSeconds { get; set; } = 300;
 	public bool BlockStructureCrafting { get; set; } = true;
+}
+
+public class BuildingPlanOption
+{
+	public int Number { get; set; }
+	public string Label { get; set; }
+	public string Item { get; set; }
+	public string Note { get; set; }
+	public bool Enabled { get; set; }
+}
+
+public class BuildingMaterialQuote
+{
+	public Dictionary<string, int> Cost { get; set; } = new Dictionary<string, int>();
 }
 
 public class BuildingHammerMenu
@@ -28,22 +47,45 @@ public class BuildingTools : RustPlugin
 	const string Hammer = "Building Hammer";
 	const float HammerReach = 5f;
 	const float UnitsPerMeter = 39.3701f;
-	const int RemovalSeconds = 300;
 	readonly Dictionary<string, BuildingHammerMenu> _hammerMenus = new Dictionary<string, BuildingHammerMenu>();
 	BuildingToolsConfig _config;
 	int _hammerRevision;
+	int _planRevision;
+	const string PlanSelectionsFile = "last-plan-pieces";
+	Dictionary<string, int> _lastPlanPieces;
+	readonly List<string> _parts = new List<string>
+	{
+		"Foundation", "Wall", "Doorway", "Window", "Pillar", "Ceiling", "Stairs", "Ramp"
+	};
+	readonly List<string> _labels = new List<string>
+	{
+		"Foundation", "Wall", "Doorway", "Window", "Pillar", "Ceiling / floor", "Stairs", "Ramp"
+	};
 
-	public override string Description => "Building tools for twig placement, repair and upgrades.";
+	public override string Description => "Building plan and hammer for construction, repairs, and upgrades.";
 
 	public override void OnLoaded()
 	{
 		AddTranslations( "pt", new Dictionary<string, string>
 		{
-			["Building tools for twig placement, repair and upgrades."] = "Ferramentas para construir em gravetos, reparar e melhorar.",
+			["Building plan and hammer for construction, repairs, and upgrades."] = "Ferramentas para construir em gravetos, reparar e melhorar.",
 			["Repair, upgrade or remove a piece"] = "Repara, melhora ou remove uma peça",
 			["Hammer"] = "Martelo",
 			["Timber"] = "Madeira",
 			["Metal"] = "Metal",
+			["Foundation"] = "Fundação",
+			["Wall"] = "Parede",
+			["Doorway"] = "Vão de porta",
+			["Window"] = "Vão de janela",
+			["Pillar"] = "Pilar",
+			["Ceiling / floor"] = "Teto / piso",
+			["Stairs"] = "Escada",
+			["Ramp"] = "Rampa",
+			["Construction"] = "Construção",
+			["No learned blueprints for this material."] = "Nenhuma planta aprendida neste material.",
+			["Choose a piece to build."] = "Escolha uma peça para construir.",
+			["Left click to place. Esc to cancel."] = "Posicione com o clique esquerdo. Cancele com Esc.",
+			["Payment unavailable"] = "Pagamento indisponível",
 			["Twig"] = "Gravetos",
 			["Repair"] = "Reparar",
 			["Full health"] = "Vida cheia",
@@ -62,7 +104,7 @@ public class BuildingTools : RustPlugin
 		DefineItem( new PluginItem
 		{
 			Id = PlanId, Base = "Paper", Title = Plan, Tint = "#4f9dff",
-			Icon = "https://files.facepunch.com/rust/item/building.planner_512.png",
+			Icon = "https://raw.githubusercontent.com/LehaSex/rust-game-icons/main/large/construction/building.planner.png",
 			Description = "Equip to build. Hold right mouse or your construction bind."
 		} );
 		DefineItem( new PluginItem
@@ -76,14 +118,20 @@ public class BuildingTools : RustPlugin
 		DefineRecipe( new PluginRecipe { Result = PlanId, KnownByDefault = true, Ingredients = { ["Wood"] = 10 } } );
 		DefineRecipe( new PluginRecipe { Result = HammerId, KnownByDefault = true, Ingredients = { ["Wood"] = 30, ["Stones"] = 10 } } );
 		AddCommand( "buildinghammer", HammerCommand, "Repair, upgrade or remove a piece", false, "[menu|repair|upgrade|upgrade-metal|rotate|remove] [auto|recipe]" );
-		foreach ( var player in Players ) RemoveHud( player, "hammer" );
+		LoadPlan();
+		foreach ( var player in Players ) OnPlayerConnected( player );
 		Every( 0.1f, CheckHammerMenus );
 	}
 
 	public override void OnUnloaded()
 	{
 		foreach ( var player in Players )
+		{
 			if ( _hammerMenus.ContainsKey( player.SteamId ) ) CloseHammer( player );
+			RemoveHud( player, "plan" );
+			RemoveHud( player, "bind" );
+			RemoveHud( player, "crafting" );
+		}
 	}
 
 	public override void OnPlayerDisconnected( RustPlayer player ) => _hammerMenus.Remove( player.SteamId );
@@ -101,7 +149,7 @@ public class BuildingTools : RustPlugin
 	long RemovalDeadline( long placedAt )
 	{
 		long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-		return placedAt > 0 && placedAt <= now && now - placedAt < RemovalSeconds ? placedAt + RemovalSeconds : 0;
+		return placedAt > 0 && placedAt <= now && now - placedAt < _config.PlacementEditSeconds ? placedAt + _config.PlacementEditSeconds : 0;
 	}
 
 	bool InHammerReach( RustPlayer player, BuildingHammerMenu menu )
@@ -115,7 +163,7 @@ public class BuildingTools : RustPlugin
 	void CloseHammer( RustPlayer player )
 	{
 		if ( _hammerMenus.TryGetValue( player.SteamId, out var menu ) && menu.Gesture == 0
-			&& CallPlugin( "BuildWheel", "radial-enabled" ) != "1" ) CloseMenu( player );
+			&& !_config.UseRadialAddon ) CloseMenu( player );
 		_hammerMenus.Remove( player.SteamId );
 		RemoveHud( player, "hammer" );
 	}
@@ -148,7 +196,7 @@ public class BuildingTools : RustPlugin
 			long deadline = RemovalDeadline( placedAt );
 			return deadline > 0 ? deadline.ToString() : null;
 		}
-		return null;
+		return PlanCall( method, args );
 	}
 
 	void HammerCommand( ChatCommand cmd )
@@ -187,10 +235,15 @@ public class BuildingTools : RustPlugin
 		if ( CallPlugin( "TriangleBuilding", "hammer-" + action, player.SteamId, payment, target.Id.ToString() ) == "1" ) return;
 
 		var native = OwnedNative( player, target );
-		if ( native == null ) return;
+		if ( native == null )
+		{
+			if ( action == "repair" ) RepairObject( player, target );
+			return;
+		}
 		if ( action == "remove" )
 		{
 			if ( native.PlacedBy != player.SteamId || RemovalDeadline( native.PlacedAt ) == 0 ) return;
+			PlayStructureBreak( native );
 			native.Demolish( false );
 			SaveWorldSoon();
 		}
@@ -217,15 +270,17 @@ public class BuildingTools : RustPlugin
 		var metal = NativeUpgrade( native );
 		if ( metal == null || native.Master == null ) return;
 		var master = native.Master;
-		string ledger = CallPlugin( "BuildWheel", "upgrade-pay", player.SteamId, metal.Title, payment );
+		var placedBy = native.PlacedBy;
+		var placedAt = native.PlacedAt;
+		string ledger = UpgradePayment( player, metal.Title, payment, "upgrade-pay" );
 		if ( string.IsNullOrEmpty( ledger ) ) return;
 
 		var replacement = master.Spawn( metal, native.GridX, native.Level, native.GridY, native.Rot );
 		bool built = replacement != null && replacement.IsValid;
 		if ( built )
 		{
-			replacement.PlacedBy = native.PlacedBy;
-			replacement.PlacedAt = native.PlacedAt;
+			replacement.PlacedBy = placedBy;
+			replacement.PlacedAt = placedAt;
 			master.Net.Remove( native.GameObject.Id );
 			native.GameObject.Destroy();
 			master.InvalidateIndex();
@@ -250,11 +305,13 @@ public class BuildingTools : RustPlugin
 		string targetId = aim.Target.Id.ToString();
 		string status = CallPlugin( "TriangleBuilding", "hammer-status", player.SteamId, "auto", targetId );
 		var native = status == null ? OwnedNative( player, aim.Target ) : null;
+		var repairable = status == null && native == null ? RepairableObject( player, aim.Target ) : null;
 		if ( native != null )
 		{
 			string grade = native.Definition.StructureMaterial == StructureMaterial.Metal ? "Metal" : "Timber";
 			status = $"{grade}|{T( player, "{0}/{1} HP", Math.Ceiling( native.Health ), Math.Ceiling( native.Definition.MaxHealth ) )}";
 		}
+		if ( repairable != null ) status = $"{aim.Target.Name}|{Math.Ceiling( repairable.HealthFraction * 100f )}%";
 		if ( status == null ) return;
 		var fields = status.Split( '|' );
 		if ( fields.Length != 2 ) return;
@@ -266,13 +323,14 @@ public class BuildingTools : RustPlugin
 		var menu = new PluginMenu { Title = T( player, "Hammer" ), Icon = "handyman", Text = $"{gradeLabel} · {fields[1]}" };
 		var wheel = new PluginHudBlock { Css = "display: none", Text = $"hammer|{++_hammerRevision}|{gradeLabel}|{fields[1]}|{gesture}", Rows = new List<string>() };
 		string repairItem = fields[0] == "Twig" ? "Wood" : fields[0] == "Metal" ? "Low Quality Metal" : "Wood Planks";
-		string repair = native == null ? CallPlugin( "TriangleBuilding", "hammer-repair-quote", player.SteamId, "auto", targetId ) : NativeRepairQuote( native, player );
+		string repair = native != null ? NativeRepairQuote( native, player )
+			: repairable != null ? ObjectRepairQuote( player, repairable ) : CallPlugin( "TriangleBuilding", "hammer-repair-quote", player.SteamId, "auto", targetId );
 		_hammerMenus[player.SteamId] = new BuildingHammerMenu
 		{
 			Target = aim.Target, Point = aim.Point, Gesture = gesture, RemovalDeadline = removalDeadline,
 			CanRepair = repair?.EndsWith( "|1" ) == true
 		};
-		AddHammerOption( menu, wheel, T( player, "Repair" ), "repair", repair ?? T( player, "Full health" ) + "|0", repairItem );
+		if ( repair != null ) AddHammerOption( menu, wheel, T( player, "Repair" ), "repair", repair, repairItem );
 
 		var nativeUpgrade = NativeUpgrade( native );
 		string targetTier = native == null ? CallPlugin( "TriangleBuilding", "hammer-next-tier", player.SteamId, "auto", targetId ) : nativeUpgrade == null ? null : "Metal";
@@ -280,12 +338,13 @@ public class BuildingTools : RustPlugin
 			AddUpgradeOptions( player, menu, wheel, targetId, nativeUpgrade, targetTier, false );
 		if ( targetTier == "Timber" )
 			AddUpgradeOptions( player, menu, wheel, targetId, null, "Metal", true );
-		if ( CallPlugin( "TriangleBuilding", "hammer-rotatable", player.SteamId, "auto", targetId ) == "1" )
-			AddHammerOption( menu, wheel, T( player, "Rotate 90°" ), "rotate", " |1", "Wood Ramp" );
+		if ( removalDeadline > 0 && CallPlugin( "TriangleBuilding", "hammer-rotatable", player.SteamId, "auto", targetId ) == "1" )
+			AddHammerOption( menu, wheel, T( player, "Rotate 90°" ), "rotate", " |1", "" );
 		if ( removalDeadline > 0 )
 			AddHammerOption( menu, wheel, T( player, "Remove" ), "remove", T( player, "Recently placed piece" ) + "|1", "" );
+		if ( wheel.Rows.Count == 0 ) { CloseHammer( player ); return; }
 
-		if ( gesture > 0 || CallPlugin( "BuildWheel", "radial-enabled" ) == "1" )
+		if ( gesture > 0 || _config.UseRadialAddon )
 		{
 			CloseMenu( player );
 			SetHud( player, "hammer", wheel );
@@ -300,7 +359,7 @@ public class BuildingTools : RustPlugin
 		string action = skipWood ? "upgrade-metal" : "upgrade";
 		string method = skipWood ? "hammer-metal-quote" : "hammer-quote";
 		var processed = native == null ? CallPlugin( "TriangleBuilding", method, player.SteamId, "recipe", targetId )
-			: CallPlugin( "BuildWheel", "upgrade-menu", player.SteamId, native.Title, "recipe" );
+			: UpgradePayment( player, native.Title, "recipe", "upgrade-menu" );
 		if ( processed != null ) AddHammerOption( menu, wheel, label, action + " recipe", processed, metal ? "Low Quality Metal" : "Wood Planks" );
 	}
 
@@ -326,7 +385,7 @@ public class BuildingTools : RustPlugin
 
 	string NativeRepairQuote( StructurePiece native, RustPlayer player )
 	{
-		if ( !native.NeedsRepair ) return T( player, "Full health" ) + "|0";
+		if ( !native.NeedsRepair ) return null;
 		if ( SecondsSinceDamage( native ) < 5 ) return T( player, "Wait after taking damage" ) + "|0";
 		string material = NativeRepairMaterial( native );
 		int fullCost = NativeRepairAmount( native, material );
@@ -360,8 +419,288 @@ public class BuildingTools : RustPlugin
 		if ( fields.Length != 2 ) return;
 		string command = "/buildinghammer " + action;
 		bool enabled = fields[1] == "1";
-		menu.Buttons.Add( new PluginMenuButton { Label = label, Note = fields[0], Item = item, Disabled = !enabled, Command = command } );
-		wheel.Rows.Add( $"{wheel.Rows.Count + 1}|{label}|{fields[0]}|{action}|{fields[1]}|{item}" );
+		var button = new PluginMenuButton { Label = label, Note = fields[0], Item = item, Disabled = !enabled, Command = command };
+		string row = $"{wheel.Rows.Count + 1}|{label}|{fields[0]}|{action}|{fields[1]}|{item}";
+		int firstDisabled = enabled ? menu.Buttons.FindIndex( candidate => candidate.Disabled ) : -1;
+		if ( firstDisabled < 0 )
+		{
+			menu.Buttons.Add( button );
+			wheel.Rows.Add( row );
+		}
+		else
+		{
+			menu.Buttons.Insert( firstDisabled, button );
+			wheel.Rows.Insert( firstDisabled, row );
+		}
 	}
 
+	IRepairable RepairableObject( RustPlayer player, GameObject target )
+	{
+		if ( Rooms.Apart( player.GameObject, target ) || player.DrivingVehicle.IsValid() ) return null;
+		var repairable = target.Components.GetInAncestorsOrSelf<IRepairable>();
+		return repairable is StructurePiece ? null : repairable;
+	}
+
+	string ObjectRepairQuote( RustPlayer player, IRepairable target )
+	{
+		if ( !target.NeedsRepair ) return null;
+		var material = target.RepairCost.Item1;
+		int cost = target.RepairCost.Item2;
+		return material == null || cost < 1 ? T( player, "Repair unavailable" ) + "|0"
+			: $"{cost} {T( player, material.Title )}|{(player.Inventory.Count( material.ItemId ) >= cost ? 1 : 0)}";
+	}
+
+	void RepairObject( RustPlayer player, GameObject target )
+	{
+		var repairable = RepairableObject( player, target );
+		if ( repairable == null || !repairable.NeedsRepair ) return;
+		var material = repairable.RepairCost.Item1;
+		int units = repairable.RepairCost.Item2;
+		if ( material == null || units < 1 || player.Inventory.Count( material.ItemId ) < units ) return;
+		float previous = repairable.HealthFraction;
+		repairable.Repair( player.Inventory, units );
+		if ( repairable.HealthFraction <= previous ) return;
+		SaveWorldSoon();
+		PlaySound( material.Title.Contains( "Metal", StringComparison.OrdinalIgnoreCase ) ? "plugin_metal_hit" : "plugin_wood_hit", target.WorldPosition, 12f );
+	}
+
+	public override void OnBuildingDestroyed( GameObject target, RustPlayer attacker, RustLegacy.DamageInfo info )
+	{
+		var native = target?.Components.GetInAncestorsOrSelf<StructurePiece>();
+		if ( native != null ) PlayStructureBreak( native );
+	}
+
+	void PlayStructureBreak( StructurePiece piece ) => PlaySound( piece.Definition.StructureMaterial == StructureMaterial.Metal
+		? "plugin_metal_sheet" : "plugin_wood_break", piece.WorldPosition, 12f );
+
+	void LoadPlan()
+	{
+		_lastPlanPieces = LoadDataFile<Dictionary<string, int>>( PlanSelectionsFile ) ?? new Dictionary<string, int>();
+		AddCommand( "buildingplan", OpenPlan, "Open the construction selector", false, "[radial|list]" );
+		AddCommand( "buildingplanhold", OpenPlanHold, "Open the plan while holding its bind", false, "<gesture>" );
+		AddCommand( "buildingplanpick", PickPlanPiece, "Select a construction piece", false, "<piece>" );
+		AddCommand( "buildingplanclose", ClosePlan, "Close the construction selector" );
+	}
+
+	public override void OnPlayerConnected( RustPlayer player )
+	{
+		if ( _config.BlockStructureCrafting ) SetHud( player, "crafting", new PluginHudBlock { Text = "1", Css = "display: none" } );
+		int slot = Math.Clamp( _config.BindSlot, 0, 4 );
+		if ( _config.UseRadialAddon ) SetHud( player, "bind", new PluginHudBlock { Text = slot.ToString(), Css = "display: none" } );
+		else SetButton( player, "buildingplan", T( player, "Construction" ), "/buildingplan list", slot );
+	}
+
+	void OpenPlan( ChatCommand command ) => ShowPlan( command.Player, command.Arg( 0 ) != "list" && _config.UseRadialAddon, 0 );
+
+	void OpenPlanHold( ChatCommand command )
+	{
+		if ( _config.UseRadialAddon && int.TryParse( command.Arg( 0 ), out var gesture ) && gesture > 0 ) ShowPlan( command.Player, true, gesture );
+	}
+
+	void ClosePlan( ChatCommand command ) { if ( command.Player != null ) RemoveHud( command.Player, "plan" ); }
+
+	void ShowPlan( RustPlayer player, bool radial, int gesture )
+	{
+		if ( !Holds( player, PlanId ) || !Ready() ) return;
+		var options = new List<BuildingPlanOption>();
+		bool noPillars = CallPlugin( "NoPillars", "wall-support" ) == "1";
+		for ( int i = 0; i < _parts.Count; i++ )
+		{
+			if ( noPillars && _parts[i] == "Pillar" ) continue;
+			var recipe = KnownRecipe( player, "Wood " + _parts[i] );
+			if ( recipe == null ) continue;
+			var price = TwigQuote( recipe );
+			options.Add( new BuildingPlanOption
+			{
+				Number = i + 1, Label = T( player, _labels[i] ), Item = recipe.Result.Title,
+				Note = price == null ? T( player, "Payment unavailable" ) : PriceLabel( player, price ),
+				Enabled = price != null && CanPay( player, price )
+			} );
+		}
+		var triangles = CallPlugin( "TriangleBuilding", "offers", player.SteamId, "auto", "wood" );
+		if ( !string.IsNullOrEmpty( triangles ) )
+			foreach ( var row in triangles.Split( '\n' ) )
+			{
+				var fields = row.Split( '|' );
+				if ( fields.Length != 5 || !int.TryParse( fields[0], out var kind ) || kind < 1 || kind > 2 ) continue;
+				options.Add( new BuildingPlanOption { Number = _parts.Count * 2 + kind, Label = fields[1], Item = fields[2], Note = fields[3], Enabled = fields[4] == "1" } );
+			}
+
+		BuildingPlanOption remembered = null;
+		if ( _lastPlanPieces.TryGetValue( player.SteamId, out var last ) )
+		{
+			remembered = options.Find( option => option.Number == last );
+			if ( remembered?.Enabled == true && string.IsNullOrEmpty( player.PlacingTool ) ) SelectPlanPiece( player, remembered.Number );
+		}
+		if ( radial )
+		{
+			CloseMenu( player );
+			var block = new PluginHudBlock
+			{
+				Css = "display: none", Text = $"plan|{++_planRevision}|wood|auto,0|twig|{gesture}|{remembered?.Number ?? 0}", Rows = new List<string>()
+			};
+			foreach ( var option in options )
+				block.Rows.Add( $"{option.Number}|{option.Label}|{option.Note}|auto|{(option.Enabled ? 1 : 0)}|{option.Item}" );
+			SetHud( player, "plan", block );
+			return;
+		}
+		RemoveHud( player, "plan" );
+		var menu = new PluginMenu
+		{
+			Title = T( player, "Construction" ), Icon = "construction", Grid = true,
+			Text = T( player, options.Count == 0 ? "No learned blueprints for this material." : "Choose a piece to build." ),
+			Footer = T( player, "Left click to place. Esc to cancel." )
+		};
+		foreach ( var option in options )
+			menu.Buttons.Add( new PluginMenuButton
+			{
+				Label = option.Label, Item = option.Item, Note = option.Note, Disabled = !option.Enabled,
+				Selected = option == remembered, Command = $"/buildingplanpick {option.Number}"
+			} );
+		ShowMenu( player, menu );
+	}
+
+	void PickPlanPiece( ChatCommand command )
+	{
+		var player = command.Player;
+		if ( player != null ) RemoveHud( player, "plan" );
+		if ( !Holds( player, PlanId ) || !Ready() || !int.TryParse( command.Arg( 0 ), out var number ) || !SelectPlanPiece( player, number ) ) return;
+		if ( _lastPlanPieces.TryGetValue( player.SteamId, out var previous ) && previous == number ) return;
+		_lastPlanPieces[player.SteamId] = number;
+		SaveDataFile( PlanSelectionsFile, _lastPlanPieces );
+	}
+
+	bool SelectPlanPiece( RustPlayer player, int number )
+	{
+		if ( number >= 1 && number <= _parts.Count )
+		{
+			string part = _parts[number - 1];
+			if ( part == "Pillar" && CallPlugin( "NoPillars", "wall-support" ) == "1" ) return false;
+			return CallPlugin( "TriangleBuilding", "select-piece", player.SteamId, "Wood " + part, "auto" ) == "1";
+		}
+		int triangle = number - _parts.Count * 2;
+		return triangle >= 1 && triangle <= 2
+			&& CallPlugin( "TriangleBuilding", "select-triangle", player.SteamId, triangle.ToString(), "auto" ) == "1";
+	}
+
+	string PlanCall( string method, string[] args )
+	{
+		if ( method == "radial-enabled" ) return _config.UseRadialAddon ? "1" : null;
+		if ( args.Length < 2 || args.Length > 3 ) return null;
+		var player = FindPlayer( args[0] );
+		if ( player == null || player.IsDead || player.Crafting == null || Playing( player ) != "" ) return null;
+		string payment = args.Length == 3 ? args[2] : "auto";
+		if ( payment != "auto" && payment != "recipe" ) return null;
+		if ( method == "upgrade-quote" || method == "upgrade-pay" || method == "upgrade-menu" ) return UpgradePayment( player, args[1], payment, method );
+		if ( !Holds( player, PlanId ) ) return null;
+		if ( method == "triangle-twig-quote" && int.TryParse( args[1], out var planks ) && planks > 0 ) return TwigQuote( planks ).Cost["Wood"].ToString();
+		if ( method != "placement-available" && method != "placement-pay" ) return null;
+		var recipe = KnownRecipe( player, args[1] );
+		if ( recipe?.Result.StructureMaterial != StructureMaterial.Wood ) return null;
+		var price = TwigQuote( recipe );
+		if ( price == null || !CanPay( player, price ) ) return null;
+		return method == "placement-available" ? "1" : PayQuote( player, price ) ? Ledger( price ) : null;
+	}
+
+	string UpgradePayment( RustPlayer player, string title, string payment, string method )
+	{
+		if ( payment != "auto" && payment != "recipe" ) return null;
+		var price = MaterialQuote( KnownRecipe( player, title ) );
+		if ( price == null ) return null;
+		if ( method == "upgrade-menu" ) return $"{PriceLabel( player, price )}|{(CanPay( player, price ) ? 1 : 0)}";
+		return method == "upgrade-pay" && !PayQuote( player, price ) ? null : Ledger( price );
+	}
+
+	BuildingMaterialQuote TwigQuote( BlueprintDefinition recipe )
+	{
+		var wood = MaterialQuote( recipe );
+		return wood != null && wood.Cost.TryGetValue( "Wood Planks", out var planks ) ? TwigQuote( planks ) : null;
+	}
+
+	BuildingMaterialQuote TwigQuote( int planks )
+	{
+		double equivalent = planks * WoodPerPlank();
+		int percent = Math.Clamp( _config.TwigWoodPercent, 1, 99 );
+		var price = new BuildingMaterialQuote();
+		price.Cost["Wood"] = Math.Max( 1, Math.Min( (int)Math.Ceiling( equivalent * percent / 100d ), (int)Math.Ceiling( equivalent ) - 1 ) );
+		return price;
+	}
+
+	BlueprintDefinition KnownRecipe( RustPlayer player, string item )
+	{
+		foreach ( var recipe in ItemDatabase.Blueprints )
+		{
+			if ( recipe.Result != null && recipe.Result.Title == item && player.Crafting.IsKnown( recipe ) )
+				return recipe;
+		}
+		return null;
+	}
+
+	string Ledger( BuildingMaterialQuote quote )
+	{
+		var lines = new List<string>();
+		foreach ( var part in quote.Cost ) lines.Add( $"{part.Key}|{part.Value}" );
+		return string.Join( "\n", lines );
+	}
+
+	double WoodPerPlank()
+	{
+		foreach ( var recipe in ItemDatabase.Blueprints )
+		{
+			if ( recipe.Result?.Title != "Wood Planks" || recipe.ResultAmount < 1 ) continue;
+			if ( recipe.Ingredients.Count != 1 ) continue;
+			var ingredient = recipe.Ingredients[0];
+			if ( ingredient.Item?.Title == "Wood" && ingredient.Amount > 0 )
+				return (double)ingredient.Amount / recipe.ResultAmount;
+		}
+		return 10d;
+	}
+
+	BuildingMaterialQuote MaterialQuote( BlueprintDefinition recipe )
+	{
+		if ( recipe?.Result == null || recipe.ResultAmount < 1 || recipe.Ingredients.Count == 0 ) return null;
+		var grade = recipe.Result.StructureMaterial;
+		if ( grade != StructureMaterial.Wood && grade != StructureMaterial.Metal ) return null;
+		bool metal = grade == StructureMaterial.Metal;
+		string material = metal ? "Low Quality Metal" : "Wood Planks";
+		int rate = Math.Clamp( metal ? _config.MetalRecipePercent : _config.WoodRecipePercent, 1, 1000 );
+		int units = 0;
+		foreach ( var ingredient in recipe.Ingredients )
+		{
+			if ( ingredient.Item?.Title != material || ingredient.Amount < 1 ) return null;
+			units += ingredient.Amount;
+		}
+		var quote = new BuildingMaterialQuote();
+		quote.Cost[material] = (int)Math.Ceiling( units * (double)rate / (100d * recipe.ResultAmount) );
+		return quote;
+	}
+
+	string PriceLabel( RustPlayer player, BuildingMaterialQuote quote )
+	{
+		var amounts = new List<string>();
+		foreach ( var part in quote.Cost ) amounts.Add( $"{part.Value} {T( player, part.Key )}" );
+		return string.Join( " + ", amounts );
+	}
+
+	bool CanPay( RustPlayer player, BuildingMaterialQuote quote )
+	{
+		foreach ( var part in quote.Cost )
+			if ( CountItem( player, part.Key ) < part.Value ) return false;
+		return true;
+	}
+
+	bool PayQuote( RustPlayer player, BuildingMaterialQuote quote )
+	{
+		var paid = new Dictionary<string, int>();
+		foreach ( var part in quote.Cost )
+		{
+			if ( !TakeItem( player, part.Key, part.Value ) )
+			{
+				foreach ( var debit in paid ) Give( player, debit.Key, debit.Value );
+				return false;
+			}
+			paid[part.Key] = part.Value;
+		}
+		return true;
+	}
 }

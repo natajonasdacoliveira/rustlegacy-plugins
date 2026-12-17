@@ -18,14 +18,96 @@ if ( Game.ActiveScene != null && !Networking.IsDedicatedServer )
 	actionWheel.Components.Create<LegacyActionWheel>();
 }
 
+public class ActionWheelGeometry
+{
+	public double SectorAngle( int index, int count ) => index * 2d * Math.PI / count + (count == 2 ? Math.PI / 2d : 0d);
+
+	public ActionWheelPointer CreatePointer() => new ActionWheelPointer( this );
+
+	public int SelectSector( Vector2 offset, int count, int innerRadius, int outerRadius )
+	{
+		float distance = offset.LengthSquared;
+		if ( count < 1 || distance < innerRadius * innerRadius || (outerRadius > 0 && distance > outerRadius * outerRadius) ) return -1;
+		double sector = (Math.Atan2( offset.x, -offset.y ) - SectorAngle( 0, count )) * count / (2d * Math.PI);
+		return ((int)Math.Floor( sector + 0.5d ) + count) % count;
+	}
+
+	public List<string> SectorPolygons( int radius, int outer, int inner, int index, int count, int segments )
+	{
+		var polygons = new List<string>();
+		double arc = 2d * Math.PI / count;
+		for ( int segment = 0; segment < segments; segment++ )
+		{
+			var points = new List<string>();
+			for ( int j = 0; j <= 3; j++ )
+				points.Add( ShapePoint( radius, outer, SectorAngle( index, count ) + arc * (-0.5d + (segment + j / 3d) / segments) ) );
+			for ( int j = 3; j >= 0; j-- )
+				points.Add( ShapePoint( radius, inner, SectorAngle( index, count ) + arc * (-0.5d + (segment + j / 3d) / segments) ) );
+			polygons.Add( $"polygon({string.Join( ", ", points )})" );
+		}
+		return polygons;
+	}
+
+	string ShapePoint( int radius, int distance, double angle )
+	{
+		int x = radius + (int)Math.Round( Math.Sin( angle ) * distance );
+		int y = radius - (int)Math.Round( Math.Cos( angle ) * distance );
+		return $"{x}px {y}px";
+	}
+}
+
+public class ActionWheelPointer
+{
+	readonly ActionWheelGeometry _geometry;
+	Vector2 _atOpen;
+	bool _ready;
+	bool _waitingForMotion;
+
+	public ActionWheelPointer( ActionWheelGeometry geometry ) => _geometry = geometry;
+
+	public bool Center( Vector2 center, float width )
+	{
+		if ( width <= 0f ) return false;
+		Mouse.Position = center;
+		_atOpen = Mouse.Position;
+		_waitingForMotion = (_atOpen - center).LengthSquared > 4f;
+		_ready = true;
+		return true;
+	}
+
+	public int Point( Vector2 center, float width, int radius, int count, int inner, int outer )
+	{
+		if ( !_ready || width <= 0f ) return -1;
+		var point = Mouse.Position;
+		if ( _waitingForMotion )
+		{
+			if ( (point - _atOpen).LengthSquared <= 4f ) return -1;
+			_waitingForMotion = false;
+		}
+		return _geometry.SelectSector( (point - center) * (radius * 2 / width), count, inner, outer );
+	}
+
+	public int Release( Vector2 center, float width, int radius, int count, int inner, int outer )
+	{
+		int index = Point( center, width, radius, count, inner, outer );
+		Cancel();
+		return index;
+	}
+
+	public void Cancel() => _ready = false;
+}
+
 public class LegacyActionWheel : Component
 {
 	const string ServerKey = "ActionWheel.enabled\t";
+	const string GeometryKey = "rustlegacy.actionwheel.geometry-v1";
 	const int Radius = 200;
 	const int DeadZone = 51;
 	const int IconRadius = 121;
 	readonly List<PlayerInteract.UseOption> _options = new List<PlayerInteract.UseOption>();
 	readonly List<List<Panel>> _sectors = new List<List<Panel>>();
+	readonly ActionWheelGeometry _geometry = new ActionWheelGeometry();
+	ActionWheelPointer _pointer;
 	ScreenPanel _screen;
 	Panel _overlay;
 	Panel _ring;
@@ -36,8 +118,6 @@ public class LegacyActionWheel : Component
 	int _hover = -1;
 	double _hoverSince;
 	bool _centered;
-	bool _waitingForPointer;
-	Vector2 _pointerAtOpen;
 	bool _dismissed;
 	bool _heldLastFrame;
 	int _closePauseFrames;
@@ -46,6 +126,8 @@ public class LegacyActionWheel : Component
 	{
 		_screen = Components.Get<ScreenPanel>();
 		_heldLastFrame = Input.Down( "use", false );
+		_pointer = _geometry.CreatePointer();
+		Game.Scripting.Globals.Set<object>( GeometryKey, _geometry );
 	}
 
 	protected override void OnUpdate()
@@ -100,11 +182,9 @@ public class LegacyActionWheel : Component
 		if ( RefreshOptions( current ) ) DrawSectors();
 		if ( !_centered )
 		{
-			if ( _ring.Box.Rect.Width <= 0 ) return;
-			Mouse.Position = _ring.Box.Rect.Center;
-			_pointerAtOpen = Mouse.Position;
-			_waitingForPointer = (_pointerAtOpen - _ring.Box.Rect.Center).LengthSquared > 4f;
-			_centered = true;
+			var rect = _ring.Box.Rect;
+			_centered = _pointer.Center( rect.Center, rect.Width );
+			if ( !_centered ) return;
 		}
 		Highlight( OptionAtCursor() );
 	}
@@ -169,26 +249,21 @@ public class LegacyActionWheel : Component
 		for ( int i = 0; i < _options.Count; i++ )
 		{
 			var option = _options[i];
-			double arc = 2d * Math.PI / _options.Count;
 			int segments = Math.Max( 1, 12 / _options.Count );
 			var panels = new List<Panel>();
-			for ( int segment = 0; segment < segments; segment++ )
+			foreach ( var polygon in _geometry.SectorPolygons( Radius, Radius - 4, DeadZone, i, _options.Count, segments ) )
 			{
-				var points = new List<string>();
-				for ( int j = 0; j <= 3; j++ )
-					points.Add( ShapePoint( Radius - 4, arc * (i - 0.5d + (segment + j / 3d) / segments) ) );
-				for ( int j = 3; j >= 0; j-- )
-					points.Add( ShapePoint( DeadZone, arc * (i - 0.5d + (segment + j / 3d) / segments) ) );
 				var sector = _ring.AddChild<Panel>();
 				sector.Style.Set( $"position: absolute; left: 0; top: 0; width: {Radius * 2}px; height: {Radius * 2}px; " +
-					$"border-shape: polygon({string.Join( ", ", points )}); pointer-events: none;" );
+					$"border-shape: {polygon}; pointer-events: none;" );
 				panels.Add( sector );
 			}
 			_sectors.Add( panels );
 			ColorSector( i, false );
 
-			int x = Radius + (int)Math.Round( Math.Sin( i * arc ) * IconRadius );
-			int y = Radius - (int)Math.Round( Math.Cos( i * arc ) * IconRadius );
+			double angle = _geometry.SectorAngle( i, _options.Count );
+			int x = Radius + (int)Math.Round( Math.Sin( angle ) * IconRadius );
+			int y = Radius - (int)Math.Round( Math.Cos( angle ) * IconRadius );
 			string style = $"position: absolute; left: {x - 50}px; top: {y - 23}px; width: 100px; height: 46px; " +
 				"color: #f2e9d7; align-items: center; justify-content: center; text-align: center; " +
 				"font-weight: 800; pointer-events: none;";
@@ -219,28 +294,12 @@ public class LegacyActionWheel : Component
 		return label;
 	}
 
-	string ShapePoint( int distance, double angle )
-	{
-		int x = Radius + (int)Math.Round( Math.Sin( angle ) * distance );
-		int y = Radius - (int)Math.Round( Math.Cos( angle ) * distance );
-		return $"{x}px {y}px";
-	}
-
-	int OptionAtCursor()
+	int OptionAtCursor( bool release = false )
 	{
 		if ( !_centered || _options.Count == 0 || _ring == null ) return -1;
 		var box = _ring.Box.Rect;
-		if ( box.Width <= 0 ) return -1;
-		var point = Mouse.Position;
-		if ( _waitingForPointer )
-		{
-			if ( (point - _pointerAtOpen).LengthSquared <= 4f ) return -1;
-			_waitingForPointer = false;
-		}
-		var offset = (point - box.Center) * (Radius * 2 / box.Width);
-		if ( offset.LengthSquared < DeadZone * DeadZone ) return -1;
-		double sector = Math.Atan2( offset.x, -offset.y ) * _options.Count / (2 * Math.PI);
-		return ((int)Math.Floor( sector + .5d ) + _options.Count) % _options.Count;
+		return release ? _pointer.Release( box.Center, box.Width, Radius, _options.Count, DeadZone, 0 )
+			: _pointer.Point( box.Center, box.Width, Radius, _options.Count, DeadZone, 0 );
 	}
 
 	void ColorSector( int index, bool selected )
@@ -276,7 +335,7 @@ public class LegacyActionWheel : Component
 
 	void Confirm()
 	{
-		int index = OptionAtCursor();
+		int index = OptionAtCursor( true );
 		if ( index < 0 ) return;
 		var option = _options[index];
 
@@ -325,6 +384,7 @@ public class LegacyActionWheel : Component
 		_sectors.Clear();
 		_hover = -1;
 		_centered = false;
+		if ( _pointer != null ) _pointer.Cancel();
 	}
 
 	void ResetWheel()
@@ -335,5 +395,10 @@ public class LegacyActionWheel : Component
 		_dismissed = false;
 	}
 
-	protected override void OnDestroy() => ResetWheel();
+	protected override void OnDestroy()
+	{
+		if ( Game.Scripting.Globals.Get<object>( GeometryKey, null ) == _geometry )
+			Game.Scripting.Globals.Set<object>( GeometryKey, null );
+		ResetWheel();
+	}
 }

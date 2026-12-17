@@ -129,9 +129,9 @@ public class SnapAssist : RustPlugin
 			var preview = SpawnProp( held.Item.PlaceModel.Name, placement.Position, placement.Rotation.Yaw(), false );
 			if ( !preview.IsValid() ) return;
 			SetPropFor( preview, player );
-			SetPropLook( preview, placement.Valid ? "#76ce906b" : "#ef5c556e" );
 			var renderer = preview.Components.Get<ModelRenderer>();
 			if ( renderer != null ) renderer.MaterialOverride = Material.Load( "materials/ghost/ghost_deployable.vmat" );
+			SetGhostLook( preview, placement.Valid );
 			held.Preview = preview;
 			held.PreviewValid = placement.Valid;
 		}
@@ -139,13 +139,22 @@ public class SnapAssist : RustPlugin
 		{
 			if ( held.PreviewValid != placement.Valid )
 			{
-				SetPropLook( held.Preview, placement.Valid ? "#76ce906b" : "#ef5c556e" );
+				SetGhostLook( held.Preview, placement.Valid );
 				held.PreviewValid = placement.Valid;
 			}
 			if ( (held.Preview.WorldPosition - placement.Position).LengthSquared > 1f
 			|| Math.Abs( held.Preview.WorldRotation.Yaw() - placement.Rotation.Yaw() ) > 1f )
 				MoveProp( held.Preview, placement.Position, placement.Rotation.Yaw(), 0f );
 		}
+	}
+
+	void SetGhostLook( GameObject prop, bool valid )
+	{
+		string tint = valid ? "#76ce906b" : "#ef5c556e";
+		SetPropLook( prop, tint );
+		var sceneObject = prop.Components.Get<ModelRenderer>()?.SceneObject;
+		if ( sceneObject.IsValid() && Color.TryParse( tint, out var color ) )
+			sceneObject.Attributes.Set( "GhostColor", new Vector4( color.r, color.g, color.b, color.a ) );
 	}
 
 	bool PlacementStillPressed( RustPlayer player, HeldFoundation held )

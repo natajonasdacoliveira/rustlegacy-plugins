@@ -1,0 +1,14 @@
+{
+  "Title": "FPS Counter",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "fps_counter",
+  "Schema": 1,
+  "HasAssets": true,
+  "Resources": "scripts/*.csx",
+  "HasCode": false,
+  "PackageReferences": [],
+  "Metadata": {
+    "ParentPackage": "redfive.rustlegacy"
+  }
+}

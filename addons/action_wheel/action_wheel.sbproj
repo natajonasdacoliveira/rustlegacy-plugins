@@ -1,0 +1,13 @@
+{
+  "Title": "ActionWheel",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "action_wheel",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx",
+  "Metadata": {
+    "ParentPackage": "redfive.rustlegacy"
+  }
+}

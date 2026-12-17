@@ -24,6 +24,8 @@ public class TriangleBuildingPiece
 	public bool ToolBuilt { get; set; }
 	public bool Square { get; set; }
 	public Vector3? NativeAnchor { get; set; }
+	public bool NativeCeilingAnchor { get; set; }
+	public bool TriangleTraversal { get; set; }
 	public bool Metal { get; set; }
 	public string Owner { get; set; }
 	public long PlacedAt { get; set; }
@@ -88,6 +90,8 @@ public class TriangleBuilding : RustPlugin
 	const string FoundationModel = "models/triangular_building/foundation.vmdl";
 	const string CursorModel = "models/triangular_building/cursor.vmdl";
 	const string RoofModel = "models/triangular_building/roof.vmdl";
+	const string TriangleStairsModel = "models/triangular_building/triangle_stairs.vmdl";
+	const string TriangleRampModel = "models/triangular_building/triangle_ramp.vmdl";
 	const string GhostMaterial = "materials/ghost/ghost_deployable.vmat";
 	const string Planks = "Wood Planks";
 	const string LowQualityMetal = "Low Quality Metal";
@@ -655,16 +659,14 @@ public class TriangleBuilding : RustPlugin
 
 	bool PlaceFoundation( RustPlayer player, TriangleBuildingPiece piece, PluginAim aim, TriangleBuildingPiece support )
 	{
-		var square = NativeFoundation( aim.Target );
+		var square = FoundationTarget( player, aim );
 		float inset = piece.Square ? HalfEdge : InnerRadius;
 		if ( support != null && support.FoundationId == 0 && support.Owner == player.SteamId )
-		{
-			if ( !SnapToEdge( piece, support.Position, Footprint( support ), aim.Point, inset ) ) return false;
-		}
+			return SnapToFreeEdge( player, piece, support.Position, Footprint( support ), aim.Point, inset );
 		else if ( square != null && OwnerOf( square.GameObject ) == player.SteamId )
 		{
 			var center = SquareTop( square );
-			if ( !SnapToEdge( piece, center, SquareCorners( center, square.WorldRotation ), aim.Point, inset ) ) return false;
+			return SnapToFreeEdge( player, piece, center, SquareCorners( center, square.WorldRotation ), aim.Point, inset );
 		}
 		else if ( aim.Kind == "world" && aim.Normal.z >= 0.85f )
 		{
@@ -683,11 +685,8 @@ public class TriangleBuilding : RustPlugin
 		var support = AimedFoundation( player, aim );
 		if ( support == null || support.FoundationId != 0 || support.Owner != player.SteamId ) return null;
 
-		var candidate = new TriangleBuildingPiece();
-		if ( !SnapToEdge( candidate, support.Position, Footprint( support ), aim.Point, HalfEdge ) ) return null;
-		if ( (candidate.Position - player.WorldPosition).Length > 290f ) return null;
-		var footprint = SquareCorners( candidate.Position, Rotation.FromYaw( candidate.Yaw ) );
-		return FoundationFits( player, candidate.Position, footprint ) ? candidate : null;
+		var candidate = new TriangleBuildingPiece { Square = true };
+		return SnapToFreeEdge( player, candidate, support.Position, Footprint( support ), aim.Point, HalfEdge ) ? candidate : null;
 	}
 
 	TriangleBuildingPiece ResolveAttachment( RustPlayer player, PluginAim aim, ItemDefinition item )
@@ -876,7 +875,7 @@ public class TriangleBuilding : RustPlugin
 		{
 			if ( !IsManagedFoundation( piece ) || piece.Owner != player.SteamId || !_props.ContainsKey( piece.Id ) ) continue;
 			var offset = aim.Point - piece.Position;
-			if ( Math.Abs( offset.z ) > 30f || offset.WithZ( 0f ).LengthSquared > 150f * 150f ) continue;
+			if ( Math.Abs( offset.z ) > 45f || offset.WithZ( 0f ).LengthSquared > 150f * 150f ) continue;
 			float distance = EdgeDistance( aim.Point, Footprint( piece ), out _, out _ );
 			if ( distance >= distanceLimit ) continue;
 			nearest = piece;
@@ -985,6 +984,28 @@ public class TriangleBuilding : RustPlugin
 		return piece;
 	}
 
+	StructurePiece FoundationTarget( RustPlayer player, PluginAim aim )
+	{
+		var direct = NativeFoundation( aim.Target );
+		if ( direct != null || aim.Kind != "world" ) return direct;
+		StructurePiece best = null;
+		float nearest = 28f;
+		var point = aim.Point;
+		var area = new BBox( point - new Vector3( 40f, 40f, 12f ), point + new Vector3( 40f, 40f, 45f ) );
+		foreach ( var nearby in player.Scene.FindInPhysics( area ) )
+		{
+			var candidate = NativeFoundation( nearby );
+			if ( candidate == null || OwnerOf( candidate.GameObject ) != player.SteamId ) continue;
+			var center = SquareTop( candidate );
+			if ( Math.Abs( center.z - point.z ) > 45f ) continue;
+			float distance = EdgeDistance( point, SquareCorners( center, candidate.WorldRotation ), out _, out _ );
+			if ( distance >= nearest ) continue;
+			nearest = distance;
+			best = candidate;
+		}
+		return best;
+	}
+
 	Vector3 SquareTop( StructurePiece square )
 	{
 		return square.WorldPosition + Vector3.Up * SquareDeckHeight( square.Definition );
@@ -1053,6 +1074,13 @@ public class TriangleBuilding : RustPlugin
 		}
 		if ( item?.PlaceModel == null ) return;
 		var type = item.StructureType;
+		if ( IsTraversal( type ) )
+		{
+			var travel = ResolveTraversal( player, Aim( player, Reach ), item );
+			if ( travel?.TriangleTraversal == true && Knows( player, item.Title ) )
+				Select( player, new TriangleBuildingSelection { HeldItem = item, BeltSlot = player.Inventory.ActiveSlotIndex }, item.DisplayTitle );
+			return;
+		}
 		bool pillarless = UsesWalls() && (IsWallType( type ) || type == StructureType.Ceiling);
 		if ( !SnapsToTriangle( type ) && !pillarless ) return;
 		var aim = Aim( player, Reach );
@@ -1089,8 +1117,11 @@ public class TriangleBuilding : RustPlugin
 			if ( doorway == null || player.Inventory.Get( selection.BeltSlot ).Definition != selection.HeldItem ) Cancel( player );
 			else
 			{
-				var mount = BuildingPlacer.SocketTransform( selection.HeldItem, _props[doorway.Id], 0 );
-				UpdateGhost( player, selection.HeldItem.PlaceModel.Name, new TriangleBuildingPiece { Position = mount.Item1, Yaw = mount.Item2.Yaw() } );
+				var doorItem = selection.HeldItem;
+				var mount = BuildingPlacer.SocketTransform( doorItem, _props[doorway.Id], 0 );
+				// The socket is the hinge. A closed door's mesh is centered half a leaf away.
+				var leaf = mount.Item1 + mount.Item2.Forward * (doorItem.PlaceModel.Bounds.Size.x * 0.5f);
+				UpdateGhost( player, doorItem.PlaceModel.Name, new TriangleBuildingPiece { Position = leaf, Yaw = mount.Item2.Yaw() }, true );
 			}
 			return;
 		}
@@ -1121,13 +1152,15 @@ public class TriangleBuilding : RustPlugin
 		UpdateGhost( player, item.PlaceModel.Name, candidate );
 	}
 
-	void UpdateGhost( RustPlayer player, string model, TriangleBuildingPiece piece )
+	void UpdateGhost( RustPlayer player, string model, TriangleBuildingPiece piece, bool lockToSocket = false )
 	{
 		if ( piece == null )
 		{
 			ClearGhost( player.SteamId );
 			return;
 		}
+		if ( _previews.TryGetValue( player.SteamId, out var previous ) && (previous.Model != model || !previous.Prop.IsValid()) )
+			ClearGhost( player.SteamId );
 		if ( !_previews.ContainsKey( player.SteamId ) )
 		{
 			var prop = SpawnProp( model, piece.Position, piece.Yaw, false );
@@ -1144,7 +1177,7 @@ public class TriangleBuilding : RustPlugin
 		}
 		var preview = _previews[player.SteamId];
 		if ( (preview.Position - piece.Position).Length < 1f && Math.Abs( preview.Yaw - piece.Yaw ) < 0.5f ) return;
-		MoveProp( preview.Prop, piece.Position, piece.Yaw, 0.08f );
+		MoveProp( preview.Prop, piece.Position, piece.Yaw, lockToSocket ? 0f : 0.08f );
 		preview.Position = piece.Position;
 		preview.Yaw = piece.Yaw;
 	}
@@ -1184,15 +1217,35 @@ public class TriangleBuilding : RustPlugin
 		};
 	}
 
-	bool SnapToEdge( TriangleBuildingPiece piece, Vector3 center, List<Vector3> corners, Vector3 hit, float inset )
+	bool SnapToFreeEdge( RustPlayer player, TriangleBuildingPiece piece, Vector3 center, List<Vector3> corners, Vector3 hit, float inset )
 	{
-		Vector3 from, to;
-		if ( EdgeDistance( hit, corners, out from, out to ) > EdgeAimDistance ) return false;
-		var midpoint = (from + to) * 0.5f;
+		var distances = new string[corners.Count];
+		int nearest = 0;
+		float best = float.MaxValue;
+		for ( int edge = 0; edge < corners.Count; edge++ )
+		{
+			float distance = (float)Math.Sqrt( DistanceToEdgeSquared( hit, corners[edge], corners[(edge + 1) % corners.Count] ) );
+			distances[edge] = distance.ToString();
+			if ( distance >= best ) continue;
+			best = distance;
+			nearest = edge;
+		}
+		var choices = CallPlugin( "SnapAssist", "foundation-edges", distances );
+		if ( choices == null )
+			return best <= EdgeAimDistance && TryFoundationEdge( player, piece, center, corners, nearest, inset );
+		foreach ( var edge in choices.Split( ',' ) )
+			if ( int.TryParse( edge, out var index ) && index >= 0 && index < corners.Count
+				&& TryFoundationEdge( player, piece, center, corners, index, inset ) ) return true;
+		return false;
+	}
+
+	bool TryFoundationEdge( RustPlayer player, TriangleBuildingPiece piece, Vector3 center, List<Vector3> corners, int index, float inset )
+	{
+		var midpoint = (corners[index] + corners[(index + 1) % corners.Count]) * 0.5f;
 		Vector3 outward = (midpoint - center).Normal;
 		piece.Position = midpoint + outward * inset;
 		piece.Yaw = (float)(Math.Atan2( -outward.x, outward.y ) * 180d / Math.PI);
-		return true;
+		return (piece.Position - player.WorldPosition).Length <= 290f && FoundationFits( player, piece.Position, Footprint( piece ) );
 	}
 
 	float EdgeDistance( Vector3 point, List<Vector3> corners, out Vector3 from, out Vector3 to )
@@ -1311,7 +1364,7 @@ public class TriangleBuilding : RustPlugin
 	{
 		_props[piece.Id] = prop;
 		SetPropUse( prop, ToolsActive() ? "" : "Remover peça" );
-		if ( string.IsNullOrEmpty( piece.Attachment ) && !piece.Square )
+		if ( (string.IsNullOrEmpty( piece.Attachment ) && !piece.Square) || piece.TriangleTraversal )
 		{
 			var material = piece.Metal ? _sheetMetal : _timber;
 			var surface = piece.Metal ? _metalSurface : _woodSurface;
@@ -1563,7 +1616,7 @@ public class TriangleBuilding : RustPlugin
 			if ( !_props.TryGetValue( piece.Id, out var prop ) ) continue;
 			var scene = prop.Scene;
 			var foundation = _data.Pieces.Find( x => x.Id == piece.FoundationId );
-			var native = piece.NativeAnchor.HasValue ? FindNativeAnchor( scene, piece.NativeAnchor.Value, piece.Owner ) : null;
+			var native = piece.NativeAnchor.HasValue ? FindNativeAnchor( scene, piece.NativeAnchor.Value, piece.Owner, piece.NativeCeilingAnchor ) : null;
 			if ( (piece.NativeAnchor.HasValue && native == null) || (piece.FoundationId != 0 && foundation == null) )
 			{
 				RemovePiece( piece, false );
@@ -1614,19 +1667,27 @@ public class TriangleBuilding : RustPlugin
 		return ItemDatabase.Find( title );
 	}
 
-	string PlacedModel( TriangleBuildingPiece piece ) =>
-		piece.Square || !string.IsNullOrEmpty( piece.Attachment ) ? PieceItem( piece )?.PlaceModel?.Name
-		: IsTriangleRoof( piece ) ? RoofModel : FoundationModel;
+	string PlacedModel( TriangleBuildingPiece piece )
+	{
+		var item = PieceItem( piece );
+		if ( piece.TriangleTraversal ) return item == null ? null : TriangleTraversalModel( item.StructureType );
+		if ( piece.Square || !string.IsNullOrEmpty( piece.Attachment ) ) return item?.PlaceModel?.Name;
+		return IsTriangleRoof( piece ) ? RoofModel : FoundationModel;
+	}
+
+	bool IsTraversal( StructureType type ) => type == StructureType.Stairs || type == StructureType.Ramp;
+	string TriangleTraversalModel( StructureType type ) => type == StructureType.Stairs ? TriangleStairsModel : TriangleRampModel;
 
 	Vector3 RenderOrigin( TriangleBuildingPiece piece ) =>
 		piece.Square && PieceItem( piece )?.StructureType == StructureType.Foundation
 			? piece.Position - Vector3.Up * SquareDeckHeight( PieceItem( piece ) )
 			: piece.Position;
 
-	StructurePiece FindNativeAnchor( Scene scene, Vector3 position, string owner )
+	StructurePiece FindNativeAnchor( Scene scene, Vector3 position, string owner, bool ceiling = false )
 	{
+		var type = ceiling ? StructureType.Ceiling : StructureType.Foundation;
 		foreach ( var square in scene.GetAllComponents<StructurePiece>() )
-			if ( square.Type == StructureType.Foundation && SameAnchor( square.WorldPosition, position ) && OwnerOf( square.GameObject ) == owner )
+			if ( square.Type == type && SameAnchor( square.WorldPosition, position ) && OwnerOf( square.GameObject ) == owner )
 				return square;
 		return null;
 	}
@@ -1659,6 +1720,11 @@ public class TriangleBuilding : RustPlugin
 		piece = null;
 		var item = selection.HeldItem;
 		var type = item.StructureType;
+		if ( IsTraversal( type ) )
+		{
+			piece = ResolveTraversal( player, Aim( player, Reach ), item );
+			return true;
+		}
 		bool walls = UsesWalls();
 		if ( !selection.Plan && !walls ) return false;
 		var aim = Aim( player, Reach );
@@ -1675,7 +1741,7 @@ public class TriangleBuilding : RustPlugin
 			if ( !selection.Plan ) return false;
 			var foundation = new TriangleBuildingPiece { Square = true, Attachment = item.Title, Owner = player.SteamId };
 			// Use the native ground placer for slope, collider and terrain rules.
-			if ( support == null && NativeFoundation( aim.Target ) == null )
+			if ( support == null && FoundationTarget( player, aim ) == null )
 			{
 				var native = NativePlacement( player, item );
 				if ( !native.Valid ) return true;
@@ -1769,18 +1835,73 @@ public class TriangleBuilding : RustPlugin
 			}
 			if ( !found || HasPillar( player.Scene, candidate.Position, null ) ) return true;
 		}
-		else if ( type != StructureType.Stairs && type != StructureType.Ramp ) return true;
+		else return true;
 
 		if ( !IsWallType( type ) )
 			foreach ( var existing in _data.Pieces )
 				if ( SameAnchor( existing.Position, candidate.Position ) && _props.ContainsKey( existing.Id )
-					&& (PieceItem( existing )?.StructureType == type ||
-						((type == StructureType.Ramp || type == StructureType.Stairs)
-							&& (PieceItem( existing )?.StructureType == StructureType.Ramp || PieceItem( existing )?.StructureType == StructureType.Stairs))) )
+					&& PieceItem( existing )?.StructureType == type )
 					return true;
 
 		if ( (candidate.Position - player.WorldPosition).Length <= 290f ) piece = candidate;
 		return true;
+	}
+
+	TriangleBuildingPiece ResolveTraversal( RustPlayer player, PluginAim aim, ItemDefinition item )
+	{
+		if ( aim?.Target == null ) return null;
+		var floor = FindPiece( aim.Target );
+		var native = floor == null ? aim.Target.Components.GetInAncestorsOrSelf<StructurePiece>() : null;
+		Vector3 center;
+		float yaw;
+		bool triangle = false;
+		bool nativeCeiling = native?.Type == StructureType.Ceiling;
+		if ( floor != null )
+		{
+			if ( floor.Owner != player.SteamId ) return null;
+			bool roof = PieceItem( floor )?.StructureType == StructureType.Ceiling;
+			if ( !roof && !IsManagedFoundation( floor ) ) return null;
+			triangle = !floor.Square;
+			center = floor.Position;
+			if ( roof ) center += Vector3.Up * (_props[floor.Id].Components.Get<ModelRenderer>()?.Model?.Bounds.Maxs.z ?? 157f);
+			yaw = floor.Yaw;
+		}
+		else if ( native?.Definition?.PlaceModel != null && (native.Type == StructureType.Foundation || nativeCeiling) && OwnerOf( native.GameObject ) == player.SteamId )
+		{
+			center = nativeCeiling ? native.WorldPosition + Vector3.Up * native.Definition.PlaceModel.Bounds.Maxs.z : SquareTop( native );
+			yaw = native.WorldRotation.Yaw();
+		}
+		else return null;
+		if ( triangle && !HasModel( TriangleTraversalModel( item.StructureType ), true ) ) return null;
+		foreach ( var existing in _data.Pieces )
+		{
+			var type = PieceItem( existing )?.StructureType;
+			if ( type.HasValue && IsTraversal( type.Value ) && _props.ContainsKey( existing.Id ) && SameAnchor( existing.Position, center ) ) return null;
+		}
+		if ( native?.Master != null )
+			foreach ( var existing in native.Master.Pieces )
+				if ( IsTraversal( existing.Type ) && SameAnchor( existing.WorldPosition, center ) ) return null;
+
+		// Preserve the floor's axes and put the low end nearest the player.
+		var low = triangle ? Vector3.Right : item.StructureType == StructureType.Stairs ? new Vector3( -1f, -0.5f, 0f ) : Vector3.Left;
+		var toward = (player.Controller.EyePosition - center).WithZ( 0f );
+		int sides = triangle ? 3 : 4;
+		float best = float.MinValue;
+		float facing = yaw;
+		for ( int side = 0; side < sides; side++ )
+		{
+			float angle = yaw + side * (360f / sides);
+			float score = Vector3.Dot( Rotation.FromYaw( angle ) * low, toward );
+			if ( score <= best ) continue;
+			best = score;
+			facing = angle;
+		}
+		return new TriangleBuildingPiece
+		{
+			Owner = player.SteamId, Square = !triangle, TriangleTraversal = triangle, Position = center, Yaw = facing,
+			FoundationId = floor?.Id ?? 0, NativeAnchor = native?.WorldPosition, NativeCeilingAnchor = nativeCeiling,
+			Attachment = item.Title, Health = item.MaxHealth, Metal = item.StructureMaterial == StructureMaterial.Metal
+		};
 	}
 
 	void PlaceManaged( RustPlayer player, TriangleBuildingSelection selection, TriangleBuildingPiece piece )
@@ -1806,7 +1927,13 @@ public class TriangleBuilding : RustPlugin
 			target = FindPiece( id );
 		}
 		else target = FindPiece( Aim( player, 5f )?.Target );
-		if ( target == null || target.Owner != player.SteamId ) return null;
+		if ( target == null ) return null;
+		if ( method == "hammer-health" )
+		{
+			var definition = PieceItem( target );
+			return definition == null ? null : $"{(int)Math.Ceiling( target.Health )}|{(int)Math.Ceiling( PieceMaxHealth( target, definition ) )}";
+		}
+		if ( target.Owner != player.SteamId ) return null;
 		if ( method == "hammer-removal-deadline" || method == "hammer-remove" )
 		{
 			string deadline = CallPlugin( "BuildingTools", "removal-deadline", target.PlacedAt.ToString() );
@@ -1825,7 +1952,8 @@ public class TriangleBuilding : RustPlugin
 			string tier = target.Twig ? "Twig" : metal ? "Metal" : "Timber";
 			return $"{tier}|{T( player, "{0}/{1} HP", Math.Ceiling( target.Health ), Math.Ceiling( maxHealth ) )}";
 		}
-		bool rotatable = item.StructureType == StructureType.Stairs || item.StructureType == StructureType.Ramp;
+		bool rotatable = IsTraversal( item.StructureType );
+		if ( method == "hammer-rotation-angle" ) return rotatable ? (target.TriangleTraversal ? "120" : "90") : null;
 		if ( method == "hammer-rotatable" || method == "hammer-rotate" )
 		{
 			if ( !rotatable || CallPlugin( "BuildingTools", "removal-deadline", target.PlacedAt.ToString() ) == null ) return null;
@@ -1839,7 +1967,7 @@ public class TriangleBuilding : RustPlugin
 		if ( method == "hammer-rotate" )
 		{
 			var oldYaw = target.Yaw;
-			float yaw = (oldYaw + 90f) % 360f;
+			float yaw = (oldYaw + (target.TriangleTraversal ? 120f : 90f)) % 360f;
 			if ( NoPlacementZone.Blocks( player.Scene, item, RenderOrigin( target ), Rotation.FromYaw( yaw ) ) ) return null;
 			target.Yaw = yaw;
 			if ( !Persist() ) { target.Yaw = oldYaw; return null; }
@@ -1853,11 +1981,14 @@ public class TriangleBuilding : RustPlugin
 		if ( !repair && metal ) return null;
 		Dictionary<string, int> cost;
 		ItemDefinition next = item;
+		float repairedHealth = 0f;
 		if ( repair )
 		{
 			if ( target.Health >= maxHealth ) return null;
+			if ( !float.TryParse( CallPlugin( "BuildingTools", "repair-cap", maxHealth.ToString() ), out var cap ) || cap <= 0f ) return null;
+			repairedHealth = Math.Min( maxHealth, target.Health + cap );
 			var repairItem = target.Twig ? "Wood" : metal ? LowQualityMetal : Planks;
-			cost = new Dictionary<string, int> { [repairItem] = Math.Max( 1, (int)Math.Ceiling( (maxHealth - target.Health) / maxHealth * 4f ) ) };
+			cost = new Dictionary<string, int> { [repairItem] = Math.Max( 1, (int)Math.Ceiling( (repairedHealth - target.Health) / maxHealth * 4f ) ) };
 		}
 		else
 		{
@@ -1915,7 +2046,7 @@ public class TriangleBuilding : RustPlugin
 			if ( !string.IsNullOrEmpty( target.Attachment ) ) target.Attachment = next.Title;
 			replacement = SpawnProp( PlacedModel( target ), RenderOrigin( target ), target.Yaw, true );
 		}
-		target.Health = PieceMaxHealth( target, next );
+		target.Health = repair ? repairedHealth : PieceMaxHealth( target, next );
 		if ( replacement == null || !replacement.IsValid() || !Persist() )
 		{
 			if ( replacement != null && replacement.IsValid() && replacement != oldProp ) RemoveProp( replacement );

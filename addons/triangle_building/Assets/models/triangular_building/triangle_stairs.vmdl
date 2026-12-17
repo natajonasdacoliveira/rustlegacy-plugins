@@ -1,0 +1,56 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc29:version{3cec427c-1b0e-4d48-a90a-0436f33a6041} -->
+{
+    rootNode =
+    {
+        _class = "RootNode"
+        children =
+        [
+            {
+                _class = "RenderMeshList"
+                children =
+                [
+                    {
+                        _class = "RenderMeshFile"
+                        name = "triangle_stairs"
+                        filename = "models/triangular_building/triangle_stairs.obj"
+                        import_scale = 1.0
+                        import_filter = { exclude_by_default = false exception_list = [] }
+                    },
+                ]
+            },
+            {
+                _class = "MaterialGroupList"
+                children =
+                [
+                    {
+                        _class = "DefaultMaterialGroup"
+                        remaps =
+                        [
+                            {
+                                from = "triangular_timber.vmat"
+                                to = "materials/triangular_building/timber.vmat"
+                            },
+                        ]
+                        use_global_default = true
+                        global_default_material = "materials/triangular_building/timber.vmat"
+                    },
+                ]
+            },
+            {
+                _class = "PhysicsShapeList"
+                children =
+                [
+                    {
+                        _class = "PhysicsHullFile"
+                        name = "triangle_stairs_collision"
+                        filename = "models/triangular_building/triangle_ramp.obj"
+                        import_scale = 1.0
+                        surface_prop = "wood"
+                        collision_tags = "solid"
+                        import_filter = { exclude_by_default = false exception_list = [] }
+                    },
+                ]
+            },
+        ]
+    }
+}

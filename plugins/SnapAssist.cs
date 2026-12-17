@@ -5,7 +5,8 @@ using RustLegacy;
 
 public class SnapAssistConfig
 {
-	public float CaptureRangeMeters { get; set; } = 1.1f;
+	public float CaptureRangeMeters { get; set; } = 2.5f;
+	public float FoundationGroundMarginMeters { get; set; } = 0.6f;
 	public float AlternateEdgeRangeMeters { get; set; } = 0.45f;
 	public float MinimumFreePlacementGapMeters { get; set; } = 0.25f;
 	public bool DefaultSnapEnabled { get; set; } = true;
@@ -56,7 +57,7 @@ public class SnapAssist : RustPlugin
 
 	bool Enabled( string steamId ) => _preferences.TryGetValue( steamId, out var enabled ) ? enabled : _config.DefaultSnapEnabled;
 	string Status( RustPlayer player ) => Enabled( player.SteamId ) ? T( player, "Foundation snap on" ) : T( player, "Foundation snap off" );
-	float CaptureRange() => Math.Clamp( _config.CaptureRangeMeters, 0.25f, 2f ) * 39.3701f;
+	float CaptureRange() => Math.Clamp( _config.CaptureRangeMeters, 0.25f, 3f ) * 39.3701f;
 
 	void Toggle( ChatCommand command )
 	{
@@ -87,6 +88,7 @@ public class SnapAssist : RustPlugin
 		if ( method == "foundation-free-gap" && args.Length == 1 && !Enabled( args[0] ) )
 			return (Math.Clamp( _config.MinimumFreePlacementGapMeters, 0f, 2f ) * 39.3701f).ToString();
 		if ( method == "foundation-capture-range" ) return CaptureRange().ToString();
+		if ( method == "foundation-ground-margin" ) return (Math.Clamp( _config.FoundationGroundMarginMeters, 0f, 1.5f ) * 39.3701f).ToString();
 		if ( method != "foundation-edges" || args.Length < 3 || args.Length > 4 ) return null;
 		float capture = CaptureRange();
 		float tolerance = Math.Clamp( _config.AlternateEdgeRangeMeters, 0f, 1f ) * 39.3701f;

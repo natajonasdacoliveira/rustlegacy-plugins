@@ -101,11 +101,11 @@ public class DropItemKey : Component
 		if ( bar == null )
 		{
 			bar = slot.Parent.AddChild<Panel>( "client-inventory-tools" );
-			bar.Style.Set( "position: absolute; right: 19px; top: 12px; height: 28px; gap: 10px; pointer-events: none;" );
+			bar.Style.Set( "position: absolute; right: 19px; top: 12px; height: 28px; flex-direction: row; gap: 10px; pointer-events: none;" );
 		}
 		_inventoryRoot = root;
 		_controls = bar.AddChild<Panel>( "drop-item-key-settings" );
-		_controls.Style.Set( "align-items: center; gap: 2px; pointer-events: none;" );
+		_controls.Style.Set( "flex-direction: row; flex-shrink: 0; align-items: center; gap: 2px; pointer-events: none;" );
 		_bind = AddButton( "drop-item-bind", BeginCapture );
 		_disable = AddButton( "drop-item-disable", () => SaveKey( Disabled ) );
 		UpdateButtons();
@@ -115,7 +115,7 @@ public class DropItemKey : Component
 	{
 		var button = _controls.AddChild<Button>( name );
 		button.FocusOnClick = false;
-		button.Style.Set( "height: 26px; padding: 0px 8px; background-color: #403c38; color: #eee8dd; " +
+		button.Style.Set( "position: relative; flex-shrink: 0; height: 26px; padding: 0px 8px; background-color: #403c38; color: #eee8dd; " +
 			"align-items: center; border-radius: 2px; font-size: 14px; pointer-events: all; cursor: pointer;" );
 		button.AddEventListener( "onclick", e => { e.StopPropagation(); click(); } );
 		return button;

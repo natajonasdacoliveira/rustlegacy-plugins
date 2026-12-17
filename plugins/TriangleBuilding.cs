@@ -53,12 +53,6 @@ public class TriangleBuildingWallSnap
 	public TriangleBuildingPiece Piece { get; set; }
 }
 
-public class TriangleBuildingRoofAnchor
-{
-	public TriangleBuildingPiece Managed { get; set; }
-	public StructurePiece Native { get; set; }
-}
-
 public class TriangleBuildingSupports
 {
 	public Dictionary<int, TriangleBuildingPiece> Pieces { get; set; } = new Dictionary<int, TriangleBuildingPiece>();
@@ -624,10 +618,9 @@ public class TriangleBuilding : RustPlugin
 		if ( !IsFoundation( kind ) )
 		{
 			bool walls = UsesWalls();
-			var wallAnchor = walls ? RoofWallFoundation( player, aim, false ) : null;
-			if ( wallAnchor != null ) support = wallAnchor.Managed;
 			piece.WallSupported = walls;
 			piece.RequiresPillars = !walls;
+			if ( walls && ResolveRoofAtWall( player, aim, piece, out var attached ) ) return attached;
 			if ( support != null && !support.Square && MayUseBuilding( player, support.Owner ) && !HasRoof( support.Id )
 				&& (walls ? HasWallSupport( player.Scene, Footprint( support ) ) : HasRoofSupports( player.Scene, support, piece.Metal, ToolsActive() ))
 				&& RoofFits( player.Scene, support.Position, Footprint( support ) ) )
@@ -636,7 +629,7 @@ public class TriangleBuilding : RustPlugin
 				piece.Position = support.Position;
 				piece.Yaw = support.Yaw;
 			}
-			else if ( !walls || !SnapTriangleRoofToWall( player, aim, piece ) ) return null;
+			else return null;
 		}
 		else if ( !PlaceFoundation( player, piece, aim, support ) ) return null;
 
@@ -644,23 +637,29 @@ public class TriangleBuilding : RustPlugin
 		return piece;
 	}
 
-	bool SnapTriangleRoofToWall( RustPlayer player, PluginAim aim, TriangleBuildingPiece roof )
+	bool ResolveRoofAtWall( RustPlayer player, PluginAim aim, TriangleBuildingPiece candidate, out TriangleBuildingPiece roof )
 	{
+		roof = null;
+		if ( aim?.Target == null ) return false;
 		var managed = FindPiece( aim.Target );
-		var native = aim.Target?.Components.GetInAncestorsOrSelf<StructurePiece>();
+		var native = managed == null ? aim.Target.Components.GetInAncestorsOrSelf<StructurePiece>() : null;
 		Vector3 midpoint;
 		float yaw;
-		if ( managed != null && IsWall( managed ) && MayUseBuilding( player, managed.Owner ) )
+		string owner;
+		if ( managed != null && IsWall( managed ) )
 		{
 			midpoint = managed.Position;
 			yaw = managed.Yaw;
+			owner = managed.Owner;
 		}
-		else if ( native != null && IsWallType( native.Type ) && MayUseBuilding( player, OwnerOf( native.GameObject ) ) )
+		else if ( native != null && IsWallType( native.Type ) )
 		{
 			midpoint = native.WorldPosition;
 			yaw = native.WorldRotation.Yaw();
+			owner = OwnerOf( native.GameObject );
 		}
 		else return false;
+		if ( !MayUseBuilding( player, owner ) ) return true;
 
 		var normal = Rotation.FromYaw( yaw ) * Vector3.Left;
 		if ( Vector3.Dot( player.Controller.EyePosition - midpoint, normal ) < 0f )
@@ -670,13 +669,19 @@ public class TriangleBuilding : RustPlugin
 		}
 		for ( int side = 0; side < 2; side++ )
 		{
-			roof.Position = midpoint + normal * InnerRadius;
-			roof.Yaw = yaw;
-			if ( RoofFits( player.Scene, roof.Position, Footprint( roof ) ) ) return true;
+			candidate.Position = midpoint + normal * (candidate.Square ? HalfEdge : InnerRadius);
+			candidate.Yaw = yaw;
+			if ( (candidate.Position - player.WorldPosition).LengthSquared <= 290f * 290f
+				&& RoofFits( player.Scene, candidate.Position, Footprint( candidate ) ) )
+			{
+				candidate.WallSupported = true;
+				roof = candidate;
+				break;
+			}
 			normal = -normal;
 			yaw += 180f;
 		}
-		return false;
+		return true;
 	}
 
 	bool RoofFits( Scene scene, Vector3 center, List<Vector3> footprint )
@@ -1032,47 +1037,6 @@ public class TriangleBuilding : RustPlugin
 		return nearest;
 	}
 
-	TriangleBuildingRoofAnchor RoofWallFoundation( RustPlayer player, PluginAim aim, bool square )
-	{
-		var target = FindPiece( aim?.Target );
-		if ( target != null && IsWall( target ) )
-			return RoofFoundationOnWallSide( player, target.Position, target.Yaw, square );
-
-		var wall = aim?.Target?.Components.GetInAncestorsOrSelf<StructurePiece>();
-		return wall != null && IsWallType( wall.Type )
-			? RoofFoundationOnWallSide( player, wall.WorldPosition, wall.WorldRotation.Yaw(), square ) : null;
-	}
-
-	TriangleBuildingRoofAnchor RoofFoundationOnWallSide( RustPlayer player, Vector3 midpoint, float yaw, bool square )
-	{
-		var normal = Rotation.FromYaw( yaw ) * Vector3.Left;
-		float side = Vector3.Dot( player.Controller.EyePosition - midpoint, normal ) >= 0f ? 1f : -1f;
-		float inset = square ? HalfEdge : InnerRadius;
-		var offset = normal * (side * inset);
-		return RoofFoundationAt( player, midpoint + offset, square ) ?? RoofFoundationAt( player, midpoint - offset, square );
-	}
-
-	TriangleBuildingRoofAnchor RoofFoundationAt( RustPlayer player, Vector3 center, bool square )
-	{
-		var anchor = new TriangleBuildingRoofAnchor
-		{
-			Managed = _data.Pieces.Find( foundation => IsManagedFoundation( foundation )
-				&& foundation.Square == square && MayUseBuilding( player, foundation.Owner ) && _props.ContainsKey( foundation.Id )
-				&& SameAnchor( foundation.Position, center ) )
-		};
-		if ( anchor.Managed != null ) return anchor;
-		if ( !square ) return null;
-
-		foreach ( var candidate in player.Scene.GetAllComponents<StructurePiece>() )
-		{
-			if ( candidate.Type != StructureType.Foundation || candidate.Definition?.PlaceModel == null
-				|| !SameAnchor( SquareTop( candidate ), center ) || !MayUseBuilding( player, OwnerOf( candidate.GameObject ) ) ) continue;
-			anchor.Native = candidate;
-			break;
-		}
-		return anchor.Native != null ? anchor : null;
-	}
-
 	bool HasPillar( Scene scene, Vector3 position, StructureMaterial? material, TriangleBuildingSupports supports = null )
 	{
 		foreach ( var piece in supports?.Pillars ?? _data.Pieces )
@@ -1227,6 +1191,13 @@ public class TriangleBuilding : RustPlugin
 				Select( player, new TriangleBuildingSelection { HeldItem = item, BeltSlot = player.Inventory.ActiveSlotIndex }, item.DisplayTitle );
 			return;
 		}
+		if ( item?.StructureType == StructureType.Foundation && item.PlaceModel != null && FoundationGroundMargin().HasValue )
+		{
+			if ( CallPlugin( "SnapAssist", "native-held-snap", player.SteamId, item.Title ) == "1" ) return;
+			if ( (FreeFoundationGap( player ).HasValue || ResolveSquare( player, Aim( player, Reach ) ) != null) && Knows( player, item.Title ) )
+				Select( player, new TriangleBuildingSelection { HeldItem = item, BeltSlot = player.Inventory.ActiveSlotIndex }, item.DisplayTitle );
+			return;
+		}
 		if ( StockBlocked() ) return;
 		int kind = CraftKind( item?.DisplayTitle );
 		if ( kind > 0 )
@@ -1265,13 +1236,14 @@ public class TriangleBuilding : RustPlugin
 			Select( player, new TriangleBuildingSelection { HeldItem = item, BeltSlot = player.Inventory.ActiveSlotIndex }, item.DisplayTitle );
 			return;
 		}
-		var square = pillarless ? NativeFoundation( aim?.Target ) : null;
-		var wallAnchor = type == StructureType.Ceiling && pillarless ? RoofWallFoundation( player, aim, true ) : null;
-		if ( wallAnchor != null )
+		if ( type == StructureType.Ceiling && pillarless
+			&& ResolveRoofAtWall( player, aim, NewSquareAttachment( player, item ), out var attached ) )
 		{
-			support = wallAnchor.Managed;
-			square = wallAnchor.Native;
+			if ( attached != null && Knows( player, item.Title ) )
+				Select( player, new TriangleBuildingSelection { HeldItem = item, BeltSlot = player.Inventory.ActiveSlotIndex }, item.DisplayTitle );
+			return;
 		}
+		var square = pillarless ? NativeFoundation( aim?.Target ) : null;
 		bool managedFoundation = support != null && support.FoundationId == 0 && MayUseBuilding( player, support.Owner ) &&
 			(type != StructureType.Ceiling || support.Square);
 		bool ownedSquare = square != null && MayUseBuilding( player, OwnerOf( square.GameObject ) );
@@ -1325,7 +1297,7 @@ public class TriangleBuilding : RustPlugin
 			if ( !stack.IsEmpty && stack.Definition == selection.HeldItem )
 			{
 				Cancel( player );
-				HoldSlot( player, selection.BeltSlot - PlayerInventory.BeltStart + 1 );
+				if ( !square ) HoldSlot( player, selection.BeltSlot - PlayerInventory.BeltStart + 1 );
 			}
 			else ClearGhost( player.SteamId );
 			return;
@@ -1953,6 +1925,15 @@ public class TriangleBuilding : RustPlugin
 		piece.Health = int.TryParse( CallPlugin( "BuildingTools", "twig-health" ), out var health ) ? health : 25f;
 	}
 
+	TriangleBuildingPiece NewSquareAttachment( RustPlayer player, ItemDefinition item ) => new TriangleBuildingPiece
+	{
+		Attachment = item.Title,
+		Square = true,
+		Metal = item.StructureMaterial == StructureMaterial.Metal,
+		Owner = player.SteamId,
+		Health = item.MaxHealth
+	};
+
 	bool ManagedSquareOrAttachment( RustPlayer player, TriangleBuildingSelection selection, out TriangleBuildingPiece piece )
 	{
 		piece = null;
@@ -2002,9 +1983,8 @@ public class TriangleBuilding : RustPlugin
 			return true;
 		}
 
-		var wallAnchor = type == StructureType.Ceiling && walls ? RoofWallFoundation( player, aim, true ) : null;
-		var square = wallAnchor?.Native;
-		if ( wallAnchor != null ) support = wallAnchor.Managed;
+		var candidate = NewSquareAttachment( player, item );
+		if ( type == StructureType.Ceiling && walls && ResolveRoofAtWall( player, aim, candidate, out piece ) ) return true;
 		if ( support != null && !support.Square )
 		{
 			if ( type == StructureType.Pillar || IsWallType( type ) )
@@ -2017,18 +1997,15 @@ public class TriangleBuilding : RustPlugin
 		}
 		if ( !selection.Plan && !IsWallType( type ) && type != StructureType.Ceiling ) return false;
 
-		if ( wallAnchor == null )
+		var square = support == null ? NativeFoundation( aim.Target ) : null;
+		var aimed = FindPiece( aim.Target );
+		if ( square == null && aimed?.NativeAnchor != null )
+			square = FindNativeAnchor( player.Scene, aimed.NativeAnchor.Value, aimed.NativeAnchorOwner ?? aimed.Owner, aimed.NativeCeilingAnchor );
+		if ( square == null && support == null )
 		{
-			if ( support == null ) square = NativeFoundation( aim.Target );
-			var aimed = FindPiece( aim.Target );
-			if ( square == null && aimed?.NativeAnchor != null )
-				square = FindNativeAnchor( player.Scene, aimed.NativeAnchor.Value, aimed.NativeAnchorOwner ?? aimed.Owner, aimed.NativeCeilingAnchor );
-			if ( square == null && support == null )
-			{
-				var nativeWall = aim.Target?.Components.GetInAncestorsOrSelf<StructurePiece>();
-				if ( nativeWall != null && IsWallType( nativeWall.Type ) )
-					square = AimedWallFoundation( player, nativeWall );
-			}
+			var nativeWall = aim.Target?.Components.GetInAncestorsOrSelf<StructurePiece>();
+			if ( nativeWall != null && IsWallType( nativeWall.Type ) )
+				square = AimedWallFoundation( player, nativeWall );
 		}
 		if ( square == null && support == null ) return selection.Plan;
 		if ( square != null && !MayUseBuilding( player, OwnerOf( square.GameObject ) ) ) return true;
@@ -2037,20 +2014,11 @@ public class TriangleBuilding : RustPlugin
 		var center = square != null ? SquareTop( square ) : support.Position;
 		var rotation = square != null ? square.WorldRotation : Rotation.FromYaw( support.Yaw );
 		var corners = SquareCorners( center, rotation );
-		var candidate = new TriangleBuildingPiece
-		{
-			FoundationId = support?.Id ?? 0,
-			NativeAnchor = square?.WorldPosition,
-			NativeAnchorOwner = square != null ? OwnerOf( square.GameObject ) : null,
-			Attachment = item.Title,
-			Square = true,
-			Metal = item.StructureMaterial == StructureMaterial.Metal,
-			Pillarless = walls && IsWallType( type ),
-			Owner = player.SteamId,
-			Position = center,
-			Yaw = rotation.Yaw(),
-			Health = item.MaxHealth
-		};
+		candidate.FoundationId = support?.Id ?? 0;
+		candidate.NativeAnchor = square?.WorldPosition;
+		candidate.NativeAnchorOwner = square != null ? OwnerOf( square.GameObject ) : null;
+		candidate.Position = center;
+		candidate.Yaw = rotation.Yaw();
 
 		if ( IsWallType( type ) )
 		{
@@ -2379,8 +2347,9 @@ public class TriangleBuilding : RustPlugin
 		if ( !_placing.TryGetValue( player.SteamId, out var selection ) ) return;
 		_placing.Remove( player.SteamId );
 		StopPlacing( player );
-		if ( selection.HeldItem?.DeployableType == DeployableType.Door && !player.IsDead
-			&& player.Inventory.ActiveStack.IsEmpty && player.Inventory.Get( selection.BeltSlot ).Definition == selection.HeldItem )
+		if ( !selection.Plan && selection.BeltSlot >= 0
+			&& (selection.HeldItem?.DeployableType == DeployableType.Door || selection.HeldItem?.StructureType == StructureType.Foundation)
+			&& !player.IsDead && player.Inventory.ActiveBeltSlot < 0 && player.Inventory.Get( selection.BeltSlot ).Definition == selection.HeldItem )
 			HoldSlot( player, selection.BeltSlot - PlayerInventory.BeltStart + 1 );
 	}
 

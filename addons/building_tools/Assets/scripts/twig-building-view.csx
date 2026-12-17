@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RustLegacy;
 using Sandbox;
 
@@ -157,7 +158,7 @@ public class TwigBuildingView : Component
 		{
 			WallPanel( geometry, -91f, -39f, 0f, 155f );
 			WallPanel( geometry, 39f, 91f, 0f, 155f );
-			WallPanel( geometry, -39f, 39f, 110f, 155f );
+			WallPanel( geometry, -39f, 39f, 118f, 155f );
 		}
 		else if ( asset.EndsWith( "/wood_window.vmdl" ) )
 		{
@@ -177,12 +178,70 @@ public class TwigBuildingView : Component
 			Deck( geometry, 154f, false, asset.EndsWith( "/wood_foundation.vmdl" ) );
 		else if ( asset.EndsWith( "/wood_ramp.vmdl" ) )
 			Ramp( geometry );
+		else if ( asset.EndsWith( "/wood_stairs.vmdl" ) )
+			Stairs( geometry );
+		else if ( asset == "models/triangular_building/triangle_ramp.vmdl" || asset == "models/triangular_building/triangle_stairs.vmdl" )
+			TriangleFlight( geometry, asset.EndsWith( "/triangle_stairs.vmdl" ) );
 		else if ( asset == "models/triangular_building/foundation.vmdl" || asset == "models/triangular_building/roof.vmdl" )
 		{
 			bool foundation = asset.EndsWith( "/foundation.vmdl" );
 			Deck( geometry, foundation ? -3f : 154f, true, foundation );
 		}
 		return geometry.Build( _legacyWood );
+	}
+
+	void TriangleFlight( TwigMesh geometry, bool stairs )
+	{
+		const float start = -55f;
+		const float end = 77f;
+		const float rise = 156f;
+		int treads = stairs ? 12 : 19;
+		for ( int i = 0; i < treads; i++ )
+		{
+			float fraction = (i + 0.5f) / treads;
+			float y = start + (end - start) * fraction;
+			float half = (113.6514f - y) * 0.53f;
+			float z = (stairs ? (i + 1f) / treads : fraction) * rise - 3.5f;
+			geometry.Branch( new Vector3( -half, y, z ), new Vector3( half, y, z ), 3.7f );
+			if ( stairs ) geometry.Branch( new Vector3( -half, y + 4f, z ), new Vector3( half, y + 4f, z ), 3.6f );
+		}
+		foreach ( float side in new[] { -1f, 1f } )
+		{
+			var low = new Vector3( 84f * side, start + 2f, 0f );
+			var high = new Vector3( 16f * side, end - 2f, rise - 5f );
+			geometry.Branch( low, high, 4.5f );
+			geometry.Branch( high.WithZ( 0f ), high, 4.4f );
+			geometry.Branch( low, high.WithZ( 0f ), 3.5f );
+		}
+	}
+
+	void Stairs( TwigMesh geometry )
+	{
+		// The stock stairs turn on a half-height landing between two opposite flights.
+		StairFlight( geometry, new Vector3( -65f, -48f, 3f ), new Vector3( 37f, -48f, 80f ) );
+		StairFlight( geometry, new Vector3( 37f, 42f, 80f ), new Vector3( -55f, 42f, 157f ) );
+		for ( float x = 37f; x <= 94f; x += 7f )
+			geometry.Branch( new Vector3( x, -94f, 77f ), new Vector3( x, 78f, 77f ), 3.9f );
+		for ( float x = -94f; x <= -55f; x += 7f )
+			geometry.Branch( new Vector3( x, 0f, 157f ), new Vector3( x, 89f, 157f ), 3.9f );
+		geometry.Branch( new Vector3( 90f, -88f, 0f ), new Vector3( 90f, -88f, 77f ), 5f );
+		geometry.Branch( new Vector3( 90f, 73f, 0f ), new Vector3( 90f, 73f, 77f ), 5f );
+		geometry.Branch( new Vector3( 89f, -88f, 8f ), new Vector3( 89f, 73f, 74f ), 4f );
+	}
+
+	void StairFlight( TwigMesh geometry, Vector3 bottom, Vector3 top )
+	{
+		var below = Vector3.Up * 7f;
+		foreach ( float side in new[] { -40f, 40f } )
+			geometry.Branch( bottom + Vector3.Left * side - below, top + Vector3.Left * side - below, 5f );
+		for ( int i = 0; i < 9; i++ )
+		{
+			var step = bottom + (top - bottom) * (i / 8f);
+			var across = Vector3.Left * 45f;
+			geometry.Branch( step - across, step + across, 3.8f );
+			step += Vector3.Forward * (top.x > bottom.x ? 5f : -5f);
+			geometry.Branch( step - across, step + across, 3.5f );
+		}
 	}
 
 	void Ramp( TwigMesh geometry )
@@ -258,9 +317,12 @@ public class TwigBuildingView : Component
 			var b = corners[(i + 1) % corners.Count];
 			geometry.Branch( a, b, 4.3f );
 			if ( !foundation ) continue;
-			geometry.Branch( a - Vector3.Up * 21f, b, 4f );
-			geometry.Branch( b - Vector3.Up * 21f, b, 4.4f );
-			geometry.Branch( a - Vector3.Up * 15f, b - Vector3.Up * 14f, 4.2f );
+			float depth = triangle ? 46f : 51f;
+			var footA = a - Vector3.Up * depth;
+			var footB = b - Vector3.Up * depth;
+			geometry.Branch( footA, b, 4.5f );
+			geometry.Branch( footB, b, 6.6f );
+			geometry.Branch( footA + Vector3.Up * 10f, footB + Vector3.Up * 10f, 4.8f );
 		}
 	}
 }
@@ -299,6 +361,8 @@ public class TwigMesh
 		var mesh = new Mesh( material );
 		mesh.CreateVertexBuffer( _vertices.Count, Vertex.Layout, _vertices );
 		mesh.CreateIndexBuffer( _indices.Count, _indices );
-		return Model.Builder.AddMesh( mesh ).Create();
+		var bounds = BBox.FromPoints( _vertices.Select( vertex => vertex.Position ) );
+		mesh.Bounds = bounds;
+		return Model.Builder.AddMesh( mesh ).WithViewBounds( bounds ).Create();
 	}
 }

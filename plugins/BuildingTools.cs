@@ -15,6 +15,9 @@ public class BuildingToolsConfig
 	public int PlacementEditSeconds { get; set; } = 300;
 	public bool BlockStructureCrafting { get; set; } = true;
 	public bool HideInteractionRepair { get; set; } = true;
+	public int RepairPercentPerHit { get; set; } = 15;
+	public int MinimumRepairHp { get; set; } = 2;
+	public float RepairReachMeters { get; set; } = 2f;
 }
 
 public class BuildingPlanOption
@@ -52,6 +55,7 @@ public class BuildingTools : RustPlugin
 	const float UnitsPerMeter = 39.3701f;
 	readonly Dictionary<string, BuildingHammerMenu> _hammerMenus = new Dictionary<string, BuildingHammerMenu>();
 	readonly Dictionary<string, RealTimeUntil> _hammerSwings = new Dictionary<string, RealTimeUntil>();
+	readonly Dictionary<string, string> _hammerHealth = new Dictionary<string, string>();
 	BuildingToolsConfig _config;
 	int _hammerRevision;
 	int _planRevision;
@@ -97,6 +101,7 @@ public class BuildingTools : RustPlugin
 			["Repair unavailable"] = "Reparo indisponível",
 			["Upgrade to {0}"] = "Melhorar para {0}",
 			["Rotate 90°"] = "Girar 90°",
+			["Rotate 120°"] = "Girar 120°",
 			["Remove"] = "Remover",
 			["Recently placed piece"] = "Peça recém-colocada",
 			["{0}/{1} HP"] = "{0}/{1} PV",
@@ -124,7 +129,7 @@ public class BuildingTools : RustPlugin
 		AddCommand( "buildinghammer", HammerCommand, "Repair, upgrade or remove a piece", false, "[menu|repair|upgrade|upgrade-metal|rotate|remove] [auto|recipe]" );
 		LoadPlan();
 		foreach ( var player in Players ) OnPlayerConnected( player );
-		Every( 0.1f, CheckHammerMenus );
+		Every( 0.1f, UpdateHammer );
 	}
 
 	public override void OnUnloaded()
@@ -136,6 +141,7 @@ public class BuildingTools : RustPlugin
 			RemoveHud( player, "bind" );
 			RemoveHud( player, "crafting" );
 			RemoveHud( player, "hide-interaction-repair" );
+			RemoveHud( player, "hammer-health" );
 		}
 	}
 
@@ -143,17 +149,46 @@ public class BuildingTools : RustPlugin
 	{
 		_hammerMenus.Remove( player.SteamId );
 		_hammerSwings.Remove( player.SteamId );
+		_hammerHealth.Remove( player.SteamId );
 	}
 
-	void CheckHammerMenus()
+	void UpdateHammer()
 	{
-		if ( _hammerMenus.Count == 0 ) return;
 		long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 		foreach ( var player in Players )
+		{
 			if ( _hammerMenus.TryGetValue( player.SteamId, out var menu )
 				&& (!InHammerReach( player, menu ) || (menu.RemovalDeadline > 0 && now >= menu.RemovalDeadline)) )
 				CloseHammer( player );
+
+			string health = Holds( player, HammerId ) ? TargetHealth( player, Aim( player, HammerReach )?.Target ) : null;
+			if ( health == null )
+			{
+				if ( _hammerHealth.Remove( player.SteamId ) ) RemoveHud( player, "hammer-health" );
+			}
+			else if ( !_hammerHealth.TryGetValue( player.SteamId, out var previous ) || previous != health )
+			{
+				_hammerHealth[player.SteamId] = health;
+				SetHud( player, "hammer-health", new PluginHudBlock { Text = health, Css = "display: none" } );
+			}
+		}
 	}
+
+	string TargetHealth( RustPlayer player, GameObject target )
+	{
+		if ( target == null || !target.IsValid() || Rooms.Apart( player.GameObject, target ) ) return null;
+		var structure = target.Components.GetInAncestorsOrSelf<StructurePiece>();
+		if ( structure?.Definition != null ) return HealthValues( structure.Health, structure.Definition.MaxHealth );
+		var deployable = target.Components.GetInAncestorsOrSelf<DeployableObject>();
+		if ( deployable?.Definition != null ) return HealthValues( deployable.Health, deployable.Definition.MaxHealth );
+		var prop = target.Components.GetInAncestorsOrSelf<PluginProp>();
+		if ( prop == null || !prop.Solid ) return null;
+		string id = prop.GameObject.Id.ToString();
+		if ( prop.Plugin == "TriangleBuilding" ) return CallPlugin( prop.Plugin, "hammer-health", player.SteamId, "auto", id );
+		return prop.Plugin == "NoPillars" ? CallPlugin( prop.Plugin, "hammer-health", id ) : null;
+	}
+
+	string HealthValues( float health, float maximum ) => maximum > 0f ? $"{(int)Math.Ceiling( health )}|{(int)Math.Ceiling( maximum )}" : null;
 
 	long RemovalDeadline( long placedAt )
 	{
@@ -161,11 +196,13 @@ public class BuildingTools : RustPlugin
 		return placedAt > 0 && placedAt <= now && now - placedAt < _config.PlacementEditSeconds ? placedAt + _config.PlacementEditSeconds : 0;
 	}
 
-	bool InHammerReach( RustPlayer player, BuildingHammerMenu menu )
+	float RepairReach() => Math.Clamp( _config.RepairReachMeters, 0.5f, HammerReach );
+
+	bool InHammerReach( RustPlayer player, BuildingHammerMenu menu, float reachMeters = HammerReach )
 	{
 		if ( !Holds( player, HammerId ) || menu.Target == null || !menu.Target.IsValid() ) return false;
 		var offset = player.Controller.EyePosition - menu.Point;
-		float reach = HammerReach * UnitsPerMeter;
+		float reach = reachMeters * UnitsPerMeter;
 		return offset.LengthSquared <= reach * reach;
 	}
 
@@ -178,8 +215,8 @@ public class BuildingTools : RustPlugin
 	}
 
 	bool Holds( RustPlayer player, string id ) =>
-		player != null && !player.IsDead && Playing( player ) == "" && BodyOf( player ) == ""
-			&& player.Inventory != null && IsItem( player.Inventory.ActiveStack, id );
+		player != null && !player.IsDead && player.Inventory != null && IsItem( player.Inventory.ActiveStack, id )
+			&& Playing( player ) == "" && BodyOf( player ) == "";
 
 	bool Ready() => CallPlugin( "TriangleBuilding", "available" ) == "1";
 
@@ -199,6 +236,8 @@ public class BuildingTools : RustPlugin
 		if ( method == "blocks-stock" ) return _config.BlockStructureCrafting && Ready() ? "1" : null;
 		if ( method == "twig-health" ) return System.Math.Clamp( _config.TwigHealth, 1, 100 ).ToString();
 		if ( method == "twig-percent" ) return System.Math.Clamp( _config.TwigWoodPercent, 1, 99 ).ToString();
+		if ( method == "repair-cap" && args.Length == 1 && float.TryParse( args[0], out var maximum ) && maximum > 0f )
+			return RepairCap( maximum ).ToString();
 		if ( method == "holds-plan" && args.Length == 1 ) return Holds( FindPlayer( args[0] ), PlanId ) ? "1" : null;
 		if ( method == "removal-deadline" && args.Length == 1 && long.TryParse( args[0], out var placedAt ) )
 		{
@@ -277,12 +316,12 @@ public class BuildingTools : RustPlugin
 		if ( !player.IsValid() || !Holds( player, HammerId ) ) return;
 		if ( menu != null )
 		{
-			if ( !InHammerReach( player, menu ) ) return;
+			if ( !InHammerReach( player, menu, RepairReach() ) ) return;
 			PlaySound( "plugin_hammer", menu.Point, 12f );
 			RepairTarget( player, menu.Target );
 			return;
 		}
-		var struck = Aim( player, HammerReach );
+		var struck = Aim( player, RepairReach() );
 		if ( struck?.Target == null || !struck.Target.IsValid() ) return;
 		PlaySound( "plugin_hammer", struck.Point, 12f );
 		RepairTarget( player, struck.Target );
@@ -367,8 +406,10 @@ public class BuildingTools : RustPlugin
 		var menu = new PluginMenu { Title = T( player, "Hammer" ), Icon = "handyman", Text = $"{gradeLabel} · {fields[1]}" };
 		var wheel = new PluginHudBlock { Css = "display: none", Text = $"hammer|{++_hammerRevision}|{gradeLabel}|{fields[1]}|{gesture}", Rows = new List<string>() };
 		string repairItem = fields[0] == "Twig" ? "Wood" : fields[0] == "Metal" ? "Low Quality Metal" : "Wood Planks";
-		string repair = native != null ? NativeRepairQuote( native, player )
-			: repairable != null ? ObjectRepairQuote( player, repairable ) : CallPlugin( "TriangleBuilding", "hammer-repair-quote", player.SteamId, "auto", targetId );
+		string repair = null;
+		if ( aim.Meters <= RepairReach() )
+			repair = native != null ? NativeRepairQuote( native, player )
+				: repairable != null ? ObjectRepairQuote( player, repairable ) : CallPlugin( "TriangleBuilding", "hammer-repair-quote", player.SteamId, "auto", targetId );
 		_hammerMenus[player.SteamId] = new BuildingHammerMenu
 		{
 			Target = aim.Target, Point = aim.Point, Gesture = gesture, RemovalDeadline = removalDeadline,
@@ -383,7 +424,10 @@ public class BuildingTools : RustPlugin
 		if ( targetTier == "Timber" )
 			AddUpgradeOptions( player, menu, wheel, targetId, null, "Metal", true );
 		if ( removalDeadline > 0 && CallPlugin( "TriangleBuilding", "hammer-rotatable", player.SteamId, "auto", targetId ) == "1" )
-			AddHammerOption( menu, wheel, T( player, "Rotate 90°" ), "rotate", " |1", "" );
+		{
+			var angle = CallPlugin( "TriangleBuilding", "hammer-rotation-angle", player.SteamId, "auto", targetId );
+			AddHammerOption( menu, wheel, T( player, angle == "120" ? "Rotate 120°" : "Rotate 90°" ), "rotate", " |1", "" );
+		}
 		if ( removalDeadline > 0 )
 			AddHammerOption( menu, wheel, T( player, "Remove" ), "remove", T( player, "Recently placed piece" ) + "|1", "" );
 		if ( wheel.Rows.Count == 0 ) { CloseHammer( player ); return; }
@@ -439,8 +483,12 @@ public class BuildingTools : RustPlugin
 		return $"{cost} {T( player, material )}|{(CountItem( player, material ) >= cost ? 1 : 0)}";
 	}
 
-	int NativeRepairCost( StructurePiece native, int fullCost ) =>
-		BuildingRules.RepairUnits( native.Definition.MaxHealth, native.Health, fullCost, int.MaxValue, int.MaxValue );
+	float RepairCap( float maximum ) => Math.Max( Math.Clamp( _config.MinimumRepairHp, 1, 100 ), maximum * Math.Clamp( _config.RepairPercentPerHit, 1, 99 ) / 100f );
+
+	int RepairCost( float health, float maximum, int fullCost ) =>
+		BuildingRules.RepairUnits( maximum, Math.Max( health, maximum - RepairCap( maximum ) ), fullCost, int.MaxValue, int.MaxValue );
+
+	int NativeRepairCost( StructurePiece native, int fullCost ) => RepairCost( native.Health, native.Definition.MaxHealth, fullCost );
 
 	void RepairNative( RustPlayer player, StructurePiece native )
 	{
@@ -450,8 +498,9 @@ public class BuildingTools : RustPlugin
 		if ( fullCost < 1 ) return;
 		int cost = NativeRepairCost( native, fullCost );
 		if ( cost < 1 || CountItem( player, material ) < cost || !TakeItem( player, material, cost ) ) return;
-		float healed = BuildingRules.RepairHeal( native.Definition.MaxHealth, native.Health, fullCost, cost );
-		native.Health = Math.Min( native.Definition.MaxHealth, native.Health + healed );
+		float maximum = native.Definition.MaxHealth;
+		float healed = BuildingRules.RepairHeal( maximum, native.Health, fullCost, cost );
+		native.Health = Math.Min( maximum, native.Health + Math.Min( healed, RepairCap( maximum ) ) );
 		SaveWorldSoon();
 		PlayRepairSound( native.Definition.StructureMaterial == StructureMaterial.Metal, native.WorldPosition );
 		Notify( player, new PluginNotice { Style = "gain", Icon = material, Text = $"−{cost} {T( player, material )}", Seconds = 2.5f } );
@@ -482,14 +531,23 @@ public class BuildingTools : RustPlugin
 	{
 		if ( Rooms.Apart( player.GameObject, target ) || player.DrivingVehicle.IsValid() ) return null;
 		var repairable = target.Components.GetInAncestorsOrSelf<IRepairable>();
-		return repairable is StructurePiece ? null : repairable;
+		return repairable is DeployableObject || repairable is Vehicle ? repairable : null;
+	}
+
+	int ObjectRepairUnits( IRepairable target )
+	{
+		if ( target is DeployableObject prop && prop.Definition != null )
+			return RepairCost( prop.Health, prop.Definition.MaxHealth, prop.Definition.RepairAmount );
+		if ( target is Vehicle car && car.Definition != null )
+			return RepairCost( car.Health, car.MaxHealth, car.Definition.RepairAmount );
+		return 0;
 	}
 
 	string ObjectRepairQuote( RustPlayer player, IRepairable target )
 	{
 		if ( !target.NeedsRepair ) return null;
 		var material = target.RepairCost.Item1;
-		int cost = target.RepairCost.Item2;
+		int cost = ObjectRepairUnits( target );
 		return material == null || cost < 1 ? T( player, "Repair unavailable" ) + "|0"
 			: $"{cost} {T( player, material.Title )}|{(player.Inventory.Count( material.ItemId ) >= cost ? 1 : 0)}";
 	}
@@ -499,11 +557,20 @@ public class BuildingTools : RustPlugin
 		var repairable = RepairableObject( player, target );
 		if ( repairable == null || !repairable.NeedsRepair ) return;
 		var material = repairable.RepairCost.Item1;
-		int units = repairable.RepairCost.Item2;
+		int units = ObjectRepairUnits( repairable );
 		if ( material == null || units < 1 || player.Inventory.Count( material.ItemId ) < units ) return;
-		float previous = repairable.HealthFraction;
+		float previous = repairable is DeployableObject prop ? prop.Health : ((Vehicle)repairable).Health;
 		repairable.Repair( player.Inventory, units );
-		if ( repairable.HealthFraction <= previous ) return;
+		if ( repairable is DeployableObject deployable )
+		{
+			if ( deployable.Health <= previous ) return;
+			deployable.Health = Math.Min( deployable.Health, previous + RepairCap( deployable.Definition.MaxHealth ) );
+		}
+		else if ( repairable is Vehicle vehicle )
+		{
+			if ( vehicle.Health <= previous ) return;
+			vehicle.Health = Math.Min( vehicle.Health, previous + RepairCap( vehicle.MaxHealth ) );
+		}
 		SaveWorldSoon();
 		PlayRepairSound( material.Title.Contains( "Metal", StringComparison.OrdinalIgnoreCase ), target.WorldPosition );
 	}

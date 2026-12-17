@@ -36,6 +36,7 @@ public class ConstructionControls : Component
 	const string BindKey = "BuildingTools.bind\t";
 	const string CraftingKey = "BuildingTools.crafting\t";
 	const string HammerKey = "BuildingTools.hammer\t";
+	const string HammerHealthKey = "BuildingTools.hammer-health\t";
 	const string IconDirectory = "legacy_construction/";
 	const string PlacementCursor = "models/triangular_building/cursor.vmdl";
 	// Rust Legacy discards plugin commands less than 150 ms after the previous command.
@@ -44,7 +45,7 @@ public class ConstructionControls : Component
 	int Radius => _hammer ? 170 : 246;
 	int RingRadius => Radius - 5;
 	int InnerRadius => _hammer ? 59 : 74;
-	int IconSize => _hammer ? 47 : 63;
+	int IconSize => _hammer ? 47 : 68;
 	int IconRadius => (InnerRadius + RingRadius) / 2;
 	readonly List<ConstructionOption> _options = new List<ConstructionOption>();
 	readonly Queue<string> _commands = new Queue<string>();
@@ -55,11 +56,16 @@ public class ConstructionControls : Component
 	ScreenPanel _screen;
 	Panel _overlay;
 	Panel _placementFocus;
+	Panel _targetHealth;
+	Panel _targetHealthFill;
+	Label _targetHealthLabel;
 	Panel _wheel;
 	Label _title;
 	Label _detail;
 	Texture _wheelGrain;
 	string _lastPayload;
+	string _healthPayload;
+	string _displayedHealthPayload;
 	bool _twig;
 	bool _hammer;
 	string _tier;
@@ -129,6 +135,7 @@ public class ConstructionControls : Component
 		}
 
 		bool paused = PauseMenu.IsPaused || Game.IsPaused || Game.IsMainMenuVisible;
+		UpdateTargetHealth( held == "Building Hammer" && !paused && !player.UiOpen && _overlay == null && _gestureAction == null && !Mouse.Visible );
 		if ( _gestureAction != null )
 		{
 			if ( paused || held != _gestureItem || (!_holdAvailable && _gestureItem != "Building Hammer") )
@@ -201,9 +208,11 @@ public class ConstructionControls : Component
 		string hammer = null;
 		string bind = null;
 		_hideBuildingRecipes = false;
+		_healthPayload = null;
 		foreach ( var line in player.PluginBlocks )
 		{
 			if ( line.StartsWith( HammerKey ) ) hammer = line.Substring( HammerKey.Length );
+			else if ( line.StartsWith( HammerHealthKey ) ) _healthPayload = line.Substring( HammerHealthKey.Length );
 			else if ( line.StartsWith( BlockKey ) ) build = line.Substring( BlockKey.Length );
 			else if ( line.StartsWith( BindKey ) ) bind = line.Substring( BindKey.Length );
 			else if ( line.StartsWith( CraftingKey ) ) _hideBuildingRecipes = true;
@@ -223,6 +232,46 @@ public class ConstructionControls : Component
 		if ( payload == null && _wheelGesture != 0 ) ClearGesture();
 		Hide();
 		if ( payload != null ) Show( payload );
+	}
+
+	void UpdateTargetHealth( bool visible )
+	{
+		if ( !visible || _healthPayload == null ) { HideTargetHealth(); return; }
+		if ( _targetHealth != null && _targetHealth.IsValid && _displayedHealthPayload == _healthPayload ) return;
+		var block = Json.Deserialize<PluginHudBlock>( _healthPayload );
+		var values = block?.Text?.Split( '|' );
+		if ( values == null || values.Length != 2 || !int.TryParse( values[0], out var value )
+			|| !int.TryParse( values[1], out var maximum ) || maximum <= 0 )
+		{
+			HideTargetHealth();
+			return;
+		}
+		if ( _targetHealth == null || !_targetHealth.IsValid )
+		{
+			var root = _screen.GetPanel();
+			if ( root == null ) return;
+			_targetHealth = root.AddChild<Panel>( "building-hammer-health" );
+			_targetHealth.Style.Set( "position: absolute; left: 50%; top: 50%; margin-left: -64px; margin-top: 26px; " +
+				"width: 128px; padding: 4px 8px 6px 8px; gap: 4px; flex-direction: column; align-items: center; " +
+				"background-color: #13181bf5; border: 1px solid #ffffff30; border-radius: 4px; pointer-events: none;" );
+			_targetHealthLabel = MakeLabel( _targetHealth, "", "font-size: 14px; font-weight: 800; color: #fff6e8;" );
+			var track = _targetHealth.AddChild<Panel>();
+			track.Style.Set( "width: 100%; height: 4px; background-color: #ffffff30; border-radius: 2px; overflow: hidden; pointer-events: none;" );
+			_targetHealthFill = track.AddChild<Panel>();
+			_targetHealthFill.Style.Set( "height: 100%; border-radius: 2px; pointer-events: none;" );
+		}
+		_displayedHealthPayload = _healthPayload;
+		int percent = (int)Math.Round( Math.Clamp( (float)value / maximum, 0f, 1f ) * 100f );
+		_targetHealthLabel.Text = $"{value} / {maximum} {Local( "HP", "PV" )}";
+		_targetHealthFill.Style.Set( "width", $"{percent}%" );
+		_targetHealthFill.Style.Set( "background-color", percent <= 25 ? "#ef8b73" : percent <= 60 ? "#f0c476" : "#bdde94" );
+	}
+
+	void HideTargetHealth()
+	{
+		if ( _targetHealth != null && _targetHealth.IsValid ) _targetHealth.Delete( true );
+		_targetHealth = null;
+		_displayedHealthPayload = null;
 	}
 
 	bool IsBuildingRecipe( ItemDefinition item ) => item != null && (item.StructureType != StructureType.None
@@ -465,7 +514,7 @@ public class ConstructionControls : Component
 		if ( remove || rotate )
 		{
 			var icon = _wheel.AddChild<IconPanel>();
-			icon.Text = remove ? "delete" : "rotate_90_degrees_ccw";
+			icon.Text = remove ? "delete" : option.Label.Contains( "120" ) ? "rotate_right" : "rotate_90_degrees_ccw";
 			icon.Style.Set( $"position: absolute; left: {left}px; top: {top - (remove ? 8 : 0)}px; width: {IconSize}px; height: {IconSize}px; " +
 				"align-items: center; justify-content: center; font-size: 32px; color: #fff3db; pointer-events: none;" );
 		}
@@ -475,9 +524,10 @@ public class ConstructionControls : Component
 		if ( texture == null || !texture.IsValid() || texture.IsError ) return;
 		var image = _wheel.AddChild<Panel>();
 		image.Style.Set( $"position: absolute; left: {left}px; top: {top - (repair ? 8 : 0)}px; width: {IconSize}px; height: {IconSize}px; " +
-			"background-size: contain; background-repeat: no-repeat; background-position: center; pointer-events: none;" );
+			"background-size: contain; background-repeat: no-repeat; background-position: center; pointer-events: none; " +
+			"filter: brightness(155%) border-wrap(1.5px, #f7e1bc);" );
 		image.Style.SetBackgroundImage( texture );
-		if ( !option.Enabled ) image.Style.Opacity = _hammer ? 0.82f : 0.45f;
+		if ( !option.Enabled ) image.Style.Opacity = _hammer ? 0.82f : 0.6f;
 	}
 
 	Label MakeLabel( Panel parent, string text, string style )
@@ -500,8 +550,8 @@ public class ConstructionControls : Component
 	void SetSectorColor( int index, bool active )
 	{
 		var option = _options[index];
-		string background = index % 2 == 0 ? "#181b20f5" : "#24282ef5";
-		if ( active ) background = option.Enabled ? (option.Mode == "remove" ? "#773b32ff" : "#68502dff") : "#38383aff";
+		string background = index % 2 == 0 ? "#151b24" : "#252e39";
+		if ( active ) background = option.Enabled ? (option.Mode == "remove" ? "#843d32" : "#825325") : "#38383a";
 		foreach ( var sector in option.Sectors ) sector.Style.Set( "background-color", background );
 	}
 
@@ -620,6 +670,7 @@ public class ConstructionControls : Component
 		_commands.Clear();
 		ClearGesture();
 		Hide();
+		HideTargetHealth();
 		ClearPlacementFocus();
 		RestoreCraftingPanels();
 	}

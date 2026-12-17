@@ -99,6 +99,7 @@ public class TriangleBuilding : RustPlugin
 	const float HalfEdge = 98.425f;
 	const float InnerRadius = 56.8257f;
 	const float EdgeAimDistance = 46f;
+	const float FoundationTrimInset = 10f;
 	const float WallSnapDistance = 62f;
 	const float WallSnapDeckHeight = 55f;
 	const float WallSnapHysteresis = 7f;
@@ -681,6 +682,7 @@ public class TriangleBuilding : RustPlugin
 		}
 		else if ( aim.Kind == "world" && aim.Normal.z >= 0.85f )
 		{
+			if ( !piece.Square && SnapTriangleFromGround( player, piece, aim.Point ) ) return true;
 			piece.Position = aim.Point + Vector3.Up * 12f;
 			var facing = aim.Point - player.WorldPosition;
 			double degrees = Math.Atan2( facing.y, facing.x ) * 180d / Math.PI;
@@ -689,6 +691,57 @@ public class TriangleBuilding : RustPlugin
 		else return false;
 
 		return FoundationFits( player, piece.Position, Footprint( piece ) );
+	}
+
+	bool SnapTriangleFromGround( RustPlayer player, TriangleBuildingPiece piece, Vector3 hit )
+	{
+		float best = float.MaxValue;
+		float reach = HalfEdge + InnerRadius * 3f;
+		foreach ( var foundation in _data.Pieces )
+		{
+			if ( !foundation.Square || !IsManagedFoundation( foundation ) || foundation.Owner != player.SteamId
+				|| !_props.ContainsKey( foundation.Id ) || Math.Abs( foundation.Position.z - hit.z ) > 45f
+				|| (foundation.Position - hit).WithZ( 0f ).LengthSquared > reach * reach ) continue;
+			best = ScoreGroundTriangle( player, piece, hit, foundation.Position, Rotation.FromYaw( foundation.Yaw ), best );
+		}
+
+		var radius = new Vector3( reach, reach, 45f );
+		var squares = new HashSet<StructurePiece>();
+		foreach ( var nearby in player.Scene.FindInPhysics( new BBox( hit - radius, hit + radius ) ) )
+		{
+			var foundation = NativeFoundation( nearby );
+			if ( foundation == null || !squares.Add( foundation ) || OwnerOf( foundation.GameObject ) != player.SteamId ) continue;
+			var center = SquareTop( foundation );
+			if ( Math.Abs( center.z - hit.z ) > 45f || (center - hit).WithZ( 0f ).LengthSquared > reach * reach ) continue;
+			best = ScoreGroundTriangle( player, piece, hit, center, foundation.WorldRotation, best );
+		}
+		return best < float.MaxValue;
+	}
+
+	float ScoreGroundTriangle( RustPlayer player, TriangleBuildingPiece piece, Vector3 hit, Vector3 center, Rotation rotation, float best )
+	{
+		var corners = SquareCorners( center, rotation );
+		float height = InnerRadius * 3f;
+		for ( int edge = 0; edge < corners.Count; edge++ )
+		{
+			var start = corners[edge];
+			var end = corners[(edge + 1) % corners.Count];
+			var midpoint = (start + end) * 0.5f;
+			var outward = (midpoint - center).Normal;
+			var offset = (hit - midpoint).WithZ( 0f );
+			float depth = Vector3.Dot( offset, outward );
+			float across = Math.Abs( Vector3.Dot( offset, (end - start).Normal ) );
+			if ( depth <= 0f || depth > height || across > HalfEdge * (1f - depth / height) ) continue;
+			float score = (offset - outward * InnerRadius).LengthSquared;
+			if ( score >= best ) continue;
+
+			var candidate = new TriangleBuildingPiece();
+			if ( !TryFoundationEdge( player, candidate, center, corners, edge, InnerRadius ) ) continue;
+			piece.Position = candidate.Position;
+			piece.Yaw = candidate.Yaw;
+			best = score;
+		}
+		return best;
 	}
 
 	TriangleBuildingPiece ResolveSquare( RustPlayer player, PluginAim aim )
@@ -961,10 +1014,10 @@ public class TriangleBuilding : RustPlugin
 
 	bool SnapsToTriangle( StructureType type ) => type == StructureType.Foundation || type == StructureType.Pillar || IsWallType( type );
 
-	bool FoundationFits( RustPlayer player, Vector3 center, List<Vector3> footprint )
+	bool FoundationFits( RustPlayer player, Vector3 center, List<Vector3> footprint, Vector3 snapOutward = default )
 	{
 		if ( OverlapsTriangle( center, footprint ) ) return false;
-		if ( !GroundSupports( player, center, footprint ) ) return false;
+		if ( !GroundSupports( player, center, footprint, snapOutward ) ) return false;
 
 		var area = new BBox( center - new Vector3( 145f, 145f, 48f ), center + new Vector3( 145f, 145f, 24f ) );
 		foreach ( var nearby in player.Scene.FindInPhysics( area ) )
@@ -1201,11 +1254,17 @@ public class TriangleBuilding : RustPlugin
 		_previews.Remove( owner );
 	}
 
-	bool GroundSupports( RustPlayer player, Vector3 center, List<Vector3> footprint )
+	bool GroundSupports( RustPlayer player, Vector3 center, List<Vector3> footprint, Vector3 snapOutward )
 	{
 		if ( !GroundBelow( player, center ) ) return false;
 		foreach ( var corner in footprint )
-			if ( !GroundBelow( player, center + (corner - center) * 0.88f ) ) return false;
+		{
+			var offset = corner - center;
+			var sample = center + offset * 0.88f;
+			// The metal foundation's trim extends beyond the shared grid edge.
+			if ( Vector3.Dot( offset, snapOutward ) < 0f ) sample += snapOutward * FoundationTrimInset;
+			if ( !GroundBelow( player, sample ) ) return false;
+		}
 		return true;
 	}
 
@@ -1257,7 +1316,7 @@ public class TriangleBuilding : RustPlugin
 		Vector3 outward = (midpoint - center).Normal;
 		piece.Position = midpoint + outward * inset;
 		piece.Yaw = (float)(Math.Atan2( -outward.x, outward.y ) * 180d / Math.PI);
-		return (piece.Position - player.WorldPosition).Length <= 290f && FoundationFits( player, piece.Position, Footprint( piece ) );
+		return (piece.Position - player.WorldPosition).Length <= 290f && FoundationFits( player, piece.Position, Footprint( piece ), outward );
 	}
 
 	float EdgeDistance( Vector3 point, List<Vector3> corners, out Vector3 from, out Vector3 to )

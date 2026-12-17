@@ -100,11 +100,13 @@ public class ActionWheelPointer
 public class LegacyActionWheel : Component
 {
 	const string ServerKey = "ActionWheel.enabled\t";
+	const string HideRepairKey = "BuildingTools.hide-interaction-repair\t";
 	const string GeometryKey = "rustlegacy.actionwheel.geometry-v1";
 	const int Radius = 200;
 	const int DeadZone = 51;
 	const int IconRadius = 121;
 	readonly List<PlayerInteract.UseOption> _options = new List<PlayerInteract.UseOption>();
+	readonly List<int> _nativeIndices = new List<int>();
 	readonly List<List<Panel>> _sectors = new List<List<Panel>>();
 	readonly ActionWheelGeometry _geometry = new ActionWheelGeometry();
 	ActionWheelPointer _pointer;
@@ -179,7 +181,8 @@ public class LegacyActionWheel : Component
 
 		if ( _overlay == null && !OpenWheel() ) return;
 
-		if ( RefreshOptions( current ) ) DrawSectors();
+		if ( RefreshOptions( current, HasBlock( player, HideRepairKey ) ) ) DrawSectors();
+		if ( _options.Count == 0 ) return;
 		if ( !_centered )
 		{
 			var rect = _ring.Box.Rect;
@@ -189,10 +192,12 @@ public class LegacyActionWheel : Component
 		Highlight( OptionAtCursor() );
 	}
 
-	bool EnabledFor( RustPlayer player )
+	bool EnabledFor( RustPlayer player ) => HasBlock( player, ServerKey );
+
+	bool HasBlock( RustPlayer player, string key )
 	{
 		foreach ( var block in player.PluginBlocks )
-			if ( block.StartsWith( ServerKey ) ) return true;
+			if ( block.StartsWith( key ) ) return true;
 		return false;
 	}
 
@@ -214,7 +219,7 @@ public class LegacyActionWheel : Component
 		_overlay.AcceptsFocus = true;
 		_overlay.ButtonInput = PanelInputType.Game;
 		_overlay.Style.Set( "position: absolute; left: 0; top: 0; right: 0; bottom: 0; " +
-			"align-items: center; justify-content: center; pointer-events: all;" );
+			"align-items: center; justify-content: center; pointer-events: none;" );
 		_overlay.AddEventListener( "onescape", e =>
 		{
 			e.StopPropagation();
@@ -224,15 +229,45 @@ public class LegacyActionWheel : Component
 		return true;
 	}
 
-	bool RefreshOptions( IReadOnlyList<PlayerInteract.UseOption> current )
+	bool RefreshOptions( IReadOnlyList<PlayerInteract.UseOption> current, bool hideRepair )
 	{
-		bool changed = _options.Count != current.Count;
-		for ( int i = 0; !changed && i < current.Count; i++ )
-			changed = !SameOption( _options[i], current[i] ) || _options[i].Disabled != current[i].Disabled;
-
-		_options.Clear();
-		foreach ( var option in current ) _options.Add( option );
+		bool changed = false;
+		int visible = 0;
+		for ( int i = 0; i < current.Count; i++ )
+		{
+			var option = current[i];
+			if ( hideRepair && IsRepair( option ) ) continue;
+			if ( visible == _options.Count )
+			{
+				_options.Add( option );
+				_nativeIndices.Add( i );
+				changed = true;
+			}
+			else
+			{
+				var previous = _options[visible];
+				if ( !SameOption( previous, option ) || previous.Disabled != option.Disabled ) changed = true;
+				_options[visible] = option;
+				_nativeIndices[visible] = i;
+			}
+			visible++;
+		}
+		if ( visible < _options.Count )
+		{
+			_options.RemoveRange( visible, _options.Count - visible );
+			_nativeIndices.RemoveRange( visible, _nativeIndices.Count - visible );
+			changed = true;
+		}
 		return changed;
+	}
+
+	bool IsRepair( PlayerInteract.UseOption option )
+	{
+		if ( option.Icon == "handyman" ) return option.Label == Lang.T( "Repair All" );
+		if ( option.Icon != "build" ) return false;
+		if ( option.Label == Lang.T( "Repair 10%" ) ) return true;
+		var format = Lang.T( "Repair ({0}%)", "#" ).Split( '#' );
+		return format.Length == 2 && option.Label.StartsWith( format[0] ) && option.Label.EndsWith( format[1] );
 	}
 
 	bool SameOption( PlayerInteract.UseOption a, PlayerInteract.UseOption b ) =>
@@ -241,10 +276,13 @@ public class LegacyActionWheel : Component
 	void DrawSectors()
 	{
 		if ( _ring != null ) _ring.Delete( true );
-		_ring = _overlay.AddChild<Panel>();
-		_ring.Style.Set( $"position: relative; width: {2 * Radius}px; height: {2 * Radius}px; pointer-events: none;" );
+		_ring = null;
 		_sectors.Clear();
 		_hover = -1;
+		_overlay.Style.Set( "pointer-events", _options.Count == 0 ? "none" : "all" );
+		if ( _options.Count == 0 ) return;
+		_ring = _overlay.AddChild<Panel>();
+		_ring.Style.Set( $"position: relative; width: {2 * Radius}px; height: {2 * Radius}px; pointer-events: none;" );
 
 		for ( int i = 0; i < _options.Count; i++ )
 		{
@@ -345,8 +383,9 @@ public class LegacyActionWheel : Component
 		var live = PlayerInteract.MenuOptions;
 		if ( PlayerInteract.MenuOpen )
 		{
-			if ( index < live.Count && SameOption( option, live[index] ) && !live[index].Disabled )
-				PlayerInteract.ChooseMenuOption( index );
+			int nativeIndex = _nativeIndices[index];
+			if ( nativeIndex < live.Count && SameOption( option, live[nativeIndex] ) && !live[nativeIndex].Disabled )
+				PlayerInteract.ChooseMenuOption( nativeIndex );
 			return;
 		}
 
@@ -381,6 +420,7 @@ public class LegacyActionWheel : Component
 		_label = null;
 		_detail = null;
 		_options.Clear();
+		_nativeIndices.Clear();
 		_sectors.Clear();
 		_hover = -1;
 		_centered = false;

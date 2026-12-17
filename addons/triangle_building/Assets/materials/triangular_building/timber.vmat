@@ -1,0 +1,8 @@
+Layer0
+{
+    shader "shaders/complex.shader"
+    g_vColorTint "[1.000000 1.000000 1.000000 1.000000]"
+    g_flRoughness "0.850000"
+    TextureColor "materials/triangular_building/timber_color.png"
+    TextureNormal "materials/triangular_building/timber_normal.png"
+}

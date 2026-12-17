@@ -1,0 +1,13 @@
+{
+  "Title": "TriangleBuilding Assets",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "triangle_building",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx\nmodels/triangular_building/*.vmdl\nmaterials/triangular_building/*.vmat\nui/icons/legacy_construction/*.png",
+  "Metadata": {
+    "ParentPackage": "redfive.rustlegacy"
+  }
+}

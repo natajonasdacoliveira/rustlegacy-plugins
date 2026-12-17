@@ -106,9 +106,7 @@ public class TriangleBuilding : RustPlugin
 	bool StockBlocked() => CallPlugin( "BuildingTools", "blocks-stock" ) == "1";
 	bool HoldsPlan( RustPlayer player ) => CallPlugin( "BuildingTools", "holds-plan", player.SteamId ) == "1";
 	bool CanContinue( RustPlayer player, TriangleBuildingSelection selection ) =>
-		selection.Plan ? HoldsPlan( player ) : selection.HeldItem?.DeployableType == DeployableType.Door
-			? player.Inventory.ActiveSlotIndex == selection.BeltSlot && player.Inventory.ActiveStack.Definition == selection.HeldItem
-			: player.Inventory.ActiveStack.IsEmpty;
+		selection.Plan ? HoldsPlan( player ) : player.Inventory.ActiveStack.IsEmpty;
 
 	readonly Dictionary<int, GameObject> _props = new Dictionary<int, GameObject>();
 	readonly List<TriangleBuildingWallEnd> _wallEnds = new List<TriangleBuildingWallEnd>();
@@ -167,7 +165,7 @@ public class TriangleBuilding : RustPlugin
 		_assetsReady = HasModel( FoundationModel, true ) && HasModel( RoofModel, true ) && HasModel( CursorModel, false );
 		if ( !_assetsReady )
 		{
-			Puts( "Monte o addon BuildWheel Radial com os modelos triangulares e recarregue o plugin." );
+			Puts( "Monte o addon TriangleBuilding Assets com os modelos triangulares e recarregue o plugin." );
 			return;
 		}
 
@@ -250,7 +248,7 @@ public class TriangleBuilding : RustPlugin
 	{
 		if ( ToolsActive() && HoldsPlan( player ) && !IsMetal( kind ) )
 		{
-			var price = CallPlugin( "BuildWheel", "triangle-twig-quote", player.SteamId, Price( kind ).ToString() );
+			var price = CallPlugin( "BuildingTools", "triangle-twig-quote", player.SteamId, Price( kind ).ToString() );
 			return int.TryParse( price, out var amount ) ? new TriangleBuildingPayment { Item = "Wood", Amount = amount } : null;
 		}
 		return GetTierPayment( kind );
@@ -269,7 +267,7 @@ public class TriangleBuilding : RustPlugin
 		return stack.Definition?.DisplayTitle == cost.Item && stack.Amount >= cost.Amount;
 	}
 
-	// BuildWheel queries available offers by player. Buy/placement checks always run in this plugin.
+	// BuildingTools queries the available offers. This plugin validates placement.
 	public override string OnPluginCall( string method, string[] args )
 	{
 		if ( method == "is-craft-piece" && args.Length == 1 ) return CraftKind( args[0] ) != 0 ? "1" : null;
@@ -370,7 +368,7 @@ public class TriangleBuilding : RustPlugin
 		Cancel( player );
 		_placing[player.SteamId] = selection;
 		CloseMenu( player );
-		if ( !selection.Plan && selection.HeldItem?.DeployableType != DeployableType.Door ) HoldSlot( player, 0 );
+		if ( !selection.Plan ) HoldSlot( player, 0 );
 		StartPlacing( player, new PluginPlacing
 		{
 			Model = CursorModel,
@@ -392,7 +390,7 @@ public class TriangleBuilding : RustPlugin
 			return;
 		}
 		foreach ( var block in player.PluginBlocks )
-			if ( block.StartsWith( "BuildWheel.radial\t" ) ) return;
+			if ( block.StartsWith( "BuildingTools.plan\t" ) ) return;
 		if ( selection.HeldItem != null )
 		{
 			if ( selection.HeldItem.DeployableType == DeployableType.Door )
@@ -405,14 +403,7 @@ public class TriangleBuilding : RustPlugin
 				if ( managed != null ) PlaceManaged( player, selection, managed );
 				return;
 			}
-			var aim = Aim( player, Reach );
-			var support = AimedFoundation( player, aim );
-			if ( selection.BeltSlot < 0 && (support == null || !SnapsToTriangle( selection.HeldItem.StructureType )) )
-			{
-				if ( !NativePlacement( player, selection.HeldItem ).Valid ) return;
-				if ( CallPlugin( "BuildWheel", "place-native", player.SteamId, selection.HeldItem.Title, selection.Payment ) == "1" ) ClearGhost( player.SteamId );
-			}
-			else if ( selection.HeldItem.StructureType == StructureType.Foundation ) PlaceSquare( player, selection );
+			if ( selection.HeldItem.StructureType == StructureType.Foundation ) PlaceSquare( player, selection );
 			else PlaceAttachment( player, selection );
 			return;
 		}
@@ -567,7 +558,7 @@ public class TriangleBuilding : RustPlugin
 	{
 		string item = selection.HeldItem.Title;
 		return (!selection.Plan && selection.Payment == "auto" && HeldPieceSlot( player.Inventory, item, selection.BeltSlot ) >= 0)
-			|| CallPlugin( "BuildWheel", "placement-available", player.SteamId, item, selection.Payment ) == "1";
+			|| CallPlugin( "BuildingTools", "placement-available", player.SteamId, item, selection.Payment ) == "1";
 	}
 
 	string ChargeHeldPiece( RustPlayer player, TriangleBuildingSelection selection )
@@ -575,7 +566,7 @@ public class TriangleBuilding : RustPlugin
 		string item = selection.HeldItem.Title;
 		int slot = !selection.Plan && selection.Payment == "auto" ? HeldPieceSlot( player.Inventory, item, selection.BeltSlot ) : -1;
 		if ( slot >= 0 ) return player.Inventory.TakeFromSlot( slot, 1 ) ? $"{item}|1" : null;
-		return CallPlugin( "BuildWheel", "placement-pay", player.SteamId, item, selection.Payment );
+		return CallPlugin( "BuildingTools", "placement-pay", player.SteamId, item, selection.Payment );
 	}
 
 	TriangleBuildingPiece Resolve( RustPlayer player, int kind )
@@ -1095,7 +1086,7 @@ public class TriangleBuilding : RustPlugin
 		if ( selection.HeldItem.DeployableType == DeployableType.Door )
 		{
 			var doorway = AimedDoorway( player );
-			if ( doorway == null ) Cancel( player );
+			if ( doorway == null || player.Inventory.Get( selection.BeltSlot ).Definition != selection.HeldItem ) Cancel( player );
 			else
 			{
 				var mount = BuildingPlacer.SocketTransform( selection.HeldItem, _props[doorway.Id], 0 );
@@ -1113,21 +1104,6 @@ public class TriangleBuilding : RustPlugin
 		var item = selection.HeldItem;
 		bool square = item.StructureType == StructureType.Foundation;
 		var support = AimedFoundation( player, aim );
-		if ( selection.BeltSlot < 0 && (support == null || !SnapsToTriangle( item.StructureType )) )
-		{
-			var native = NativePlacement( player, item );
-			var preview = native.Valid && CanPlaceHeldPiece( player, selection )
-				? new TriangleBuildingPiece { Position = native.Position, Yaw = native.Rotation.Yaw() } : null;
-			UpdateGhost( player, item.PlaceModel.Name, preview );
-			return;
-		}
-		if ( selection.BeltSlot < 0 )
-		{
-			var preview = CanPlaceHeldPiece( player, selection ) ? (square ? ResolveSquare( player, aim ) : ResolveAttachment( player, aim, item )) : null;
-			if ( square && preview != null ) preview.Position -= Vector3.Up * SquareDeckHeight( item );
-			UpdateGhost( player, item.PlaceModel.Name, preview );
-			return;
-		}
 		var stack = player.Inventory.Get( selection.BeltSlot );
 		if ( support == null || support.FoundationId != 0 || support.Owner != player.SteamId )
 		{
@@ -1481,6 +1457,8 @@ public class TriangleBuilding : RustPlugin
 				_props.Remove( piece.Id );
 			}
 		}
+		var material = PieceItem( target )?.StructureMaterial;
+		PlaySound( target.Twig ? "plugin_wood_hit" : material == StructureMaterial.Metal ? "plugin_metal_sheet" : "plugin_wood_break", target.Position, 12f );
 		SyncWallEnds();
 		return true;
 	}
@@ -1848,7 +1826,11 @@ public class TriangleBuilding : RustPlugin
 			return $"{tier}|{T( player, "{0}/{1} HP", Math.Ceiling( target.Health ), Math.Ceiling( maxHealth ) )}";
 		}
 		bool rotatable = item.StructureType == StructureType.Stairs || item.StructureType == StructureType.Ramp;
-		if ( method == "hammer-rotatable" ) return rotatable ? "1" : null;
+		if ( method == "hammer-rotatable" || method == "hammer-rotate" )
+		{
+			if ( !rotatable || CallPlugin( "BuildingTools", "removal-deadline", target.PlacedAt.ToString() ) == null ) return null;
+			if ( method == "hammer-rotatable" ) return "1";
+		}
 		if ( method == "hammer-next-tier" ) return target.Twig ? "Timber" : target.Metal || item.StructureMaterial == StructureMaterial.Metal ? null : "Metal";
 		if ( args.Length < 2 || args.Length > 3 ) return null;
 
@@ -1856,7 +1838,6 @@ public class TriangleBuilding : RustPlugin
 		if ( !IsPayment( payment ) ) return null;
 		if ( method == "hammer-rotate" )
 		{
-			if ( !rotatable ) return null;
 			var oldYaw = target.Yaw;
 			float yaw = (oldYaw + 90f) % 360f;
 			if ( NoPlacementZone.Blocks( player.Scene, item, RenderOrigin( target ), Rotation.FromYaw( yaw ) ) ) return null;
@@ -1891,7 +1872,7 @@ public class TriangleBuilding : RustPlugin
 				var quote = GetTierPayment( kind );
 				cost = new Dictionary<string, int> { [quote.Item] = quote.Amount };
 			}
-			else cost = ReadLedger( CallPlugin( "BuildWheel", "upgrade-quote", player.SteamId, nextTitle, payment ) );
+			else cost = ReadLedger( CallPlugin( "BuildingTools", "upgrade-quote", player.SteamId, nextTitle, payment ) );
 		}
 		if ( cost == null || cost.Count == 0 ) return null;
 		if ( method == "hammer-quote" || method == "hammer-metal-quote" || method == "hammer-repair-quote" )
@@ -1994,14 +1975,19 @@ public class TriangleBuilding : RustPlugin
 	void Cancel( RustPlayer player )
 	{
 		ClearGhost( player.SteamId );
-		if ( _placing.Remove( player.SteamId ) ) StopPlacing( player );
+		if ( !_placing.TryGetValue( player.SteamId, out var selection ) ) return;
+		_placing.Remove( player.SteamId );
+		StopPlacing( player );
+		if ( selection.HeldItem?.DeployableType == DeployableType.Door && !player.IsDead
+			&& player.Inventory.ActiveStack.IsEmpty && player.Inventory.Get( selection.BeltSlot ).Definition == selection.HeldItem )
+			HoldSlot( player, selection.BeltSlot - PlayerInventory.BeltStart + 1 );
 	}
 
 	public override void OnPlacingKey( RustPlayer player, string key )
 	{
 		if ( key != "remove" && key != "menu" ) return;
 		if ( key == "remove" && _placing.TryGetValue( player.SteamId, out var selection ) && selection.Plan
-			&& HoldsPlan( player ) && CallPlugin( "BuildWheel", "radial-enabled" ) == "1" ) return;
+			&& HoldsPlan( player ) && CallPlugin( "BuildingTools", "radial-enabled" ) == "1" ) return;
 		Cancel( player );
 	}
 

@@ -110,11 +110,11 @@ public class LegacyFpsCounter : Component
 		if ( bar == null )
 		{
 			bar = slot.Parent.AddChild<Panel>( "client-inventory-tools" );
-			bar.Style.Set( "position: absolute; right: 19px; top: 12px; height: 28px; gap: 10px; pointer-events: none;" );
+			bar.Style.Set( "position: absolute; right: 19px; top: 12px; height: 28px; flex-direction: row; gap: 10px; pointer-events: none;" );
 		}
 		_inventoryRoot = root;
 		_settings = bar.AddChild<Panel>( "legacy-performance-settings" );
-		_settings.Style.Set( "align-items: center; gap: 2px; pointer-events: none;" );
+		_settings.Style.Set( "flex-direction: row; flex-shrink: 0; align-items: center; gap: 2px; pointer-events: none;" );
 		var label = _settings.AddChild<Label>();
 		label.Text = "HUD";
 		label.Style.Set( "padding: 0px 5px; font-size: 14px; color: #eee8dd;" );
@@ -130,7 +130,7 @@ public class LegacyFpsCounter : Component
 		var button = _settings.AddChild<Button>( "performance-mode-" + mode );
 		button.Text = text;
 		button.FocusOnClick = false;
-		button.Style.Set( "height: 26px; padding: 0px 8px; align-items: center; border-radius: 2px; " +
+		button.Style.Set( "position: relative; flex-shrink: 0; height: 26px; padding: 0px 8px; align-items: center; border-radius: 2px; " +
 			"font-size: 14px; pointer-events: all; cursor: pointer;" );
 		button.AddEventListener( "onclick", e =>
 		{

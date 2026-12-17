@@ -1,0 +1,11 @@
+{
+  "Title": "Crafting HUD",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "crafting_hud",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx",
+  "Metadata": { "ParentPackage": "redfive.rustlegacy" }
+}

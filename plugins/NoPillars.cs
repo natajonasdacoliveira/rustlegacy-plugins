@@ -307,6 +307,8 @@ public class NoPillars : RustPlugin
 		if ( door != null ) door.GameObject.Destroy();
 		if ( !destroyed ) RemoveProp( prop );
 		SaveDataFile( _worldFile, _pieces );
+		var item = ItemDatabase.Find( piece.Item );
+		PlaySound( item?.StructureMaterial == StructureMaterial.Metal ? "plugin_metal_sheet" : "plugin_wood_break", piece.Position, 12f );
 		if ( door != null ) SaveWorldSoon();
 	}
 

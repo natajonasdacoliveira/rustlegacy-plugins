@@ -6,6 +6,6 @@
   "Schema": 1,
   "HasAssets": true,
   "HasCode": false,
-  "Resources": "scripts/*.csx",
+  "Resources": "scripts/*.csx\nshaders/true_black_night/*.shader",
   "Metadata": { "ParentPackage": "redfive.rustlegacy" }
 }

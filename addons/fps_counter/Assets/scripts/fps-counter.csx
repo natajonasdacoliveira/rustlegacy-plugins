@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using RustLegacy;
 using Sandbox;
@@ -24,18 +23,18 @@ if ( Game.ActiveScene != null && !Networking.IsDedicatedServer )
 public class LegacyFpsCounter : Component
 {
 	const double SampleSeconds = 0.5d;
+	const string DefaultPosition = "top-right";
 	ScreenPanel _screen;
-	InventoryScreen _inventory;
+	PauseMenu _pause;
 	Label _counter;
 	Panel _settings;
-	Panel _inventoryRoot;
-	readonly Dictionary<string, Button> _modes = new Dictionary<string, Button>();
+	Popup _picker;
 	string _preferenceFile;
 	string _display;
+	string _position;
 	double _sampleStart;
 	int _frames;
 	int _fps;
-	bool _inventoryPosition;
 
 	protected override void OnStart()
 	{
@@ -45,7 +44,7 @@ public class LegacyFpsCounter : Component
 	protected override void OnUpdate()
 	{
 		var player = RustPlayer.Local;
-		if ( player == null || PauseMenu.IsPaused || Game.IsPaused || Game.IsMainMenuVisible )
+		if ( player == null || Game.IsMainMenuVisible )
 		{
 			HideSettings();
 			HideCounter();
@@ -57,14 +56,18 @@ public class LegacyFpsCounter : Component
 		{
 			HideSettings();
 			_preferenceFile = preference;
-			string saved = FileSystem.Data.FileExists( preference ) ? FileSystem.Data.ReadAllText( preference ).Trim() : "fps";
-			_display = saved == "ping" || saved == "both" || saved == "off" ? saved : "fps";
+			string[] saved = FileSystem.Data.FileExists( preference ) ? FileSystem.Data.ReadAllText( preference ).Trim().Split( '|' ) : new[] { "fps" };
+			_display = saved[0] == "ping" || saved[0] == "both" || saved[0] == "off" ? saved[0] : "fps";
+			_position = saved.Length == 2 && (saved[1] == "top-left" || saved[1] == "bottom-left" || saved[1] == "bottom-right") ? saved[1] : DefaultPosition;
 		}
-		if ( _inventory == null || !_inventory.IsValid() ) _inventory = Scene.GetAllComponents<InventoryScreen>().FirstOrDefault();
-		bool inventoryOpen = _inventory?.Open == true && _inventory.Panel != null;
-		if ( inventoryOpen ) EnsureSettings( _inventory.Panel );
-		else HideSettings();
-		if ( _display == "off" )
+		if ( PauseMenu.IsPaused )
+		{
+			UpdateSettings();
+			HideCounter();
+			return;
+		}
+		HideSettings();
+		if ( _display == "off" || Game.IsPaused )
 		{
 			HideCounter();
 			return;
@@ -76,18 +79,15 @@ public class LegacyFpsCounter : Component
 			var root = _screen.GetPanel();
 			if ( root == null ) return;
 			_counter = root.AddChild<Label>( "legacy-performance-readout" );
-			_counter.Style.Set( "position: absolute; top: 14px; right: 16px; padding: 4px 9px; " +
+			_counter.Style.Set( "position: absolute; padding: 4px 9px; " +
 				"border-radius: 4px; background-color: #161a20d9; color: #edf2f6; " +
 				"font-family: monospace; font-size: 15px; pointer-events: none;" );
+			bool left = _position.EndsWith( "left" );
+			bool top = _position.StartsWith( "top" );
+			_counter.Style.Set( (left ? "left: 16px;" : "right: 16px;") + (top ? "top: 14px;" : "bottom: 110px;") );
 			_sampleStart = now;
 			_frames = 0;
-			_inventoryPosition = false;
 			UpdateText();
-		}
-		if ( inventoryOpen != _inventoryPosition )
-		{
-			_inventoryPosition = inventoryOpen;
-			_counter.Style.Set( inventoryOpen ? "top: 42px;" : "top: 14px;" );
 		}
 
 		_frames++;
@@ -100,55 +100,60 @@ public class LegacyFpsCounter : Component
 		UpdateText();
 	}
 
-	void EnsureSettings( Panel root )
+	void UpdateSettings()
 	{
-		if ( _settings?.IsValid == true && _inventoryRoot == root ) return;
+		if ( _pause == null || !_pause.IsValid() ) _pause = Scene.GetAllComponents<PauseMenu>().FirstOrDefault();
+		var scale = _pause?.Panel?.Descendants.FirstOrDefault( panel => panel.HasClass( "pv-uiscale" ) && panel.IsVisible );
+		var column = scale?.Parent;
+		if ( _settings?.IsValid == true && _settings.Parent == column ) return;
 		HideSettings();
-		var slot = root.Descendants.OfType<RposCell>().FirstOrDefault( cell => cell.Owner == _inventory && cell.Ref.Box == InventoryScreen.Box.Inv && cell.Ref.Slot == 0 );
-		if ( slot == null ) return;
-		var bar = slot.Parent.Children.FirstOrDefault( panel => panel.HasClass( "client-inventory-tools" ) );
-		if ( bar == null )
-		{
-			bar = slot.Parent.AddChild<Panel>( "client-inventory-tools" );
-			bar.Style.Set( "position: absolute; right: 19px; top: 12px; height: 28px; flex-direction: row; gap: 10px; pointer-events: none;" );
-		}
-		_inventoryRoot = root;
-		_settings = bar.AddChild<Panel>( "legacy-performance-settings" );
-		_settings.Style.Set( "flex-direction: row; flex-shrink: 0; align-items: center; gap: 2px; pointer-events: none;" );
-		var label = _settings.AddChild<Label>();
-		label.Text = "HUD";
-		label.Style.Set( "padding: 0px 5px; font-size: 14px; color: #eee8dd;" );
-		AddMode( "fps", "FPS" );
-		AddMode( "ping", "Ping" );
-		AddMode( "both", Local( "Both", "Ambos" ) );
-		AddMode( "off", Local( "Off", "Oculto" ) );
-		PaintModes();
+		if ( column == null ) return;
+
+		_settings = column.AddChild<Panel>( "row legacy-performance-settings" );
+		_settings.Style.Set( "flex-direction: row; align-items: center; gap: 6px; min-height: 32px;" );
+		var label = _settings.AddChild<Label>( "label name" );
+		label.Text = Local( "Performance HUD", "Medidor de desempenho" );
+		label.Style.Set( "width: 153px; flex-shrink: 0; font-size: 16px;" );
+		AddSelector( "performance-mode", 86, _display, value => _display = value,
+			new[] { "fps", "ping", "both", "off" }, new[] { "FPS", "Ping", Local( "Both", "Ambos" ), Local( "Off", "Oculto" ) } );
+		AddSelector( "performance-position", 153, _position, value => _position = value,
+			new[] { "top-left", "top-right", "bottom-left", "bottom-right" }, new[] {
+				Local( "Top left", "Superior esquerdo" ), Local( "Top right", "Superior direito" ),
+				Local( "Bottom left", "Inferior esquerdo" ), Local( "Bottom right", "Inferior direito" ) } );
 	}
 
-	void AddMode( string mode, string text )
+	void AddSelector( string css, int width, string current, Action<string> select, string[] values, string[] titles )
 	{
-		var button = _settings.AddChild<Button>( "performance-mode-" + mode );
-		button.Text = text;
-		button.FocusOnClick = false;
-		button.Style.Set( "position: relative; flex-shrink: 0; height: 26px; padding: 0px 8px; align-items: center; border-radius: 2px; " +
-			"font-size: 14px; pointer-events: all; cursor: pointer;" );
-		button.AddEventListener( "onclick", e =>
+		var selector = _settings.AddChild<Button>( css );
+		selector.FocusOnClick = false;
+		selector.Text = titles[Array.IndexOf( values, current )] + " ▾";
+		selector.Style.Set( $"position: relative; width: {width}px; height: 28px; padding: 0px 8px; align-items: center; " +
+			"background-color: #292726; color: white; border: 1px solid #12100f; font-size: 15px; pointer-events: all; cursor: pointer;" );
+		selector.AddEventListener( "onclick", e =>
 		{
 			e.StopPropagation();
-			if ( _display == mode ) return;
-			_display = mode;
-			FileSystem.Data.WriteAllText( _preferenceFile, mode );
-			PaintModes();
-			if ( mode == "off" ) HideCounter();
-			else if ( _counter?.IsValid == true ) UpdateText();
+			ClosePicker();
+			_picker = new Popup( selector, Popup.PositionMode.BelowStretch, 3f );
+			_picker.CloseWhenParentIsHidden = true;
+			for ( int i = 0; i < values.Length; i++ )
+			{
+				string value = values[i];
+				string title = titles[i];
+				var item = _picker.AddOption( title, () =>
+				{
+					select( value );
+					selector.Text = title + " ▾";
+					FileSystem.Data.WriteAllText( _preferenceFile, $"{_display}|{_position}" );
+				} );
+				item.AddClass( $"{css}-{value}" );
+			}
 		} );
-		_modes.Add( mode, button );
 	}
 
-	void PaintModes()
+	void ClosePicker()
 	{
-		foreach ( var mode in _modes )
-			mode.Value.Style.Set( mode.Key == _display ? "background-color: #c5ce9f; color: #201f19;" : "background-color: #403c38; color: #eee8dd;" );
+		if ( _picker?.IsValid == true ) _picker.Delete( true );
+		_picker = null;
 	}
 
 	void UpdateText()
@@ -170,15 +175,9 @@ public class LegacyFpsCounter : Component
 
 	void HideSettings()
 	{
-		if ( _settings?.IsValid == true )
-		{
-			var bar = _settings.Parent;
-			_settings.Delete( true );
-			if ( bar?.IsValid == true && bar.ChildrenCount == 0 ) bar.Delete( true );
-		}
+		ClosePicker();
+		if ( _settings?.IsValid == true ) _settings.Delete( true );
 		_settings = null;
-		_inventoryRoot = null;
-		_modes.Clear();
 	}
 
 	void HideCounter()

@@ -473,6 +473,7 @@ public class TriangleBuilding : RustPlugin
 			ClearGhost( player.SteamId );
 			SyncWallEnds();
 			SaveWorldSoon();
+			if ( piece.Twig ) PlaySound( "plugin_wood_hit", piece.Position, 12f );
 			ShowPlacementCost( player, payment );
 		}
 	}

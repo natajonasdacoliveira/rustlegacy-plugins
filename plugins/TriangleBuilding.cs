@@ -1905,11 +1905,13 @@ public class TriangleBuilding : RustPlugin
 		bool oldMetal = target.Metal;
 		string oldAttachment = target.Attachment;
 		float oldHealth = target.Health;
+		long oldPlacedAt = target.PlacedAt;
 		var replacement = oldProp;
 		if ( !repair )
 		{
 			target.Twig = false;
 			target.Metal = next.StructureMaterial == StructureMaterial.Metal;
+			target.PlacedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 			if ( !string.IsNullOrEmpty( target.Attachment ) ) target.Attachment = next.Title;
 			replacement = SpawnProp( PlacedModel( target ), RenderOrigin( target ), target.Yaw, true );
 		}
@@ -1921,6 +1923,7 @@ public class TriangleBuilding : RustPlugin
 			target.Metal = oldMetal;
 			target.Attachment = oldAttachment;
 			target.Health = oldHealth;
+			target.PlacedAt = oldPlacedAt;
 			Refund( player, debits );
 			return null;
 		}
@@ -1930,7 +1933,12 @@ public class TriangleBuilding : RustPlugin
 		SyncWallEndHealth( target );
 		SaveWorldSoon();
 		string sound = (repair ? metal : target.Metal) ? (repair ? "plugin_metal_hit" : "plugin_metal_sheet") : "plugin_wood_hit";
-		PlaySound( sound, target.Position, 12f );
+		if ( repair )
+		{
+			var position = target.Position;
+			After( 0.12f, () => PlaySound( sound, position, 12f ) );
+		}
+		else PlaySound( sound, target.Position, 12f );
 		ShowPlacementCost( player, string.Join( "\n", debits ) );
 		return "1";
 	}

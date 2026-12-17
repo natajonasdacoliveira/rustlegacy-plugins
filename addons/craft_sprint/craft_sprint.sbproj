@@ -1,0 +1,11 @@
+{
+  "Title": "Craft Sprint",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "craft_sprint",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx",
+  "Metadata": { "ParentPackage": "redfive.rustlegacy" }
+}

@@ -59,11 +59,17 @@ public class BuildingTools : RustPlugin
 			["Low Quality Metal"] = "Metal de baixa qualidade",
 		} );
 		_config = LoadConfig<BuildingToolsConfig>() ?? new BuildingToolsConfig();
-		DefineItem( new PluginItem { Id = PlanId, Base = "Paper", Title = Plan, Tint = "#4f9dff", Description = "Equip to build. Hold right mouse or your construction bind." } );
+		DefineItem( new PluginItem
+		{
+			Id = PlanId, Base = "Paper", Title = Plan, Tint = "#4f9dff",
+			Icon = "https://files.facepunch.com/rust/item/building.planner_512.png",
+			Description = "Equip to build. Hold right mouse or your construction bind."
+		} );
 		DefineItem( new PluginItem
 		{
 			Id = HammerId, Base = "Paper", Title = Hammer, Description = "Hold right mouse to repair, upgrade, or remove recently placed pieces.",
 			Tint = "#e5cba4",
+			Icon = "https://cdn.sbox.game/org/rust/w_hammer/thumb/af935a60b7301211c4138294dcbd4df925b8e5d99f8d43514c6f0387db420869-rgba.png",
 			ViewModel = "rust.v_hammer", WorldModel = "rust.w_hammer",
 			Sequences = { ["deploy"] = "deploy", ["idle"] = "idle" }
 		} );

@@ -10,6 +10,7 @@ public class TriangleBuildingConfig
 	public int RoofPlanks { get; set; } = 6;
 	public int MetalFoundationLqm { get; set; } = 8;
 	public int MetalRoofLqm { get; set; } = 6;
+	public int MaxManagedPieces { get; set; } = 0;
 }
 
 public class TriangleBuildingPiece
@@ -102,13 +103,13 @@ public class TriangleBuilding : RustPlugin
 	const float WallSnapDeckHeight = 55f;
 	const float WallSnapHysteresis = 7f;
 	const float Reach = 8f;
-	const int MaxPieces = 192;
 	const string TriangleItemPrefix = "trianglebuilding_piece_";
 
 	bool ToolsActive() => CallPlugin( "BuildingTools", "active" ) == "1";
 	bool UsesWalls() => CallPlugin( "NoPillars", "wall-support" ) == "1";
 	bool StockBlocked() => CallPlugin( "BuildingTools", "blocks-stock" ) == "1";
 	bool HoldsPlan( RustPlayer player ) => CallPlugin( "BuildingTools", "holds-plan", player.SteamId ) == "1";
+	bool HasPieceCapacity() => _config.MaxManagedPieces <= 0 || _props.Count < _config.MaxManagedPieces;
 	bool CanContinue( RustPlayer player, TriangleBuildingSelection selection ) =>
 		selection.Plan ? HoldsPlan( player ) : player.Inventory.ActiveStack.IsEmpty;
 
@@ -143,6 +144,7 @@ public class TriangleBuilding : RustPlugin
 			["Pieces appear once you learn their blueprints."] = "As peças aparecem quando você conhece a planta correspondente.",
 			["Aim at an edge to snap. On the ground, turn to orient the foundation."] = "Mire na borda para encaixar. No terreno, gire a câmera para orientar a fundação.",
 			["Payment unavailable"] = "Pagamento indisponível",
+			["Building limit reached ({0} pieces)"] = "Limite de construção atingido ({0} peças)",
 			["Twig"] = "Gravetos",
 			["{0} · Twig"] = "{0} · Gravetos",
 			["Wood Foundation"] = "Fundação de madeira",
@@ -365,7 +367,7 @@ public class TriangleBuilding : RustPlugin
 		var selection = new TriangleBuildingSelection { Kind = kind, Plan = plan, BeltSlot = beltSlot };
 		if ( !CanPayTriangle( player, TriangleCost( player, selection ), beltSlot ) ) return false;
 		Select( player, selection, plan ? T( player, "{0} · Twig", Label( player, kind ) ) : Label( player, kind ) );
-		var piece = Resolve( player, kind );
+		var piece = HasPieceCapacity() ? Resolve( player, kind ) : null;
 		UpdateGhost( player, ModelPath( kind ), piece );
 		return true;
 	}
@@ -421,7 +423,7 @@ public class TriangleBuilding : RustPlugin
 			return;
 		}
 		var cost = TriangleCost( player, selection );
-		if ( !CanPayTriangle( player, cost, selection.BeltSlot ) || _props.Count >= MaxPieces ) return;
+		if ( !CanPayTriangle( player, cost, selection.BeltSlot ) ) return;
 
 		var piece = Resolve( player, kind );
 		if ( piece == null ) return;
@@ -439,6 +441,13 @@ public class TriangleBuilding : RustPlugin
 
 	void CommitPiece( RustPlayer player, TriangleBuildingPiece piece, string model, TriangleBuildingPayment cost, TriangleBuildingSelection selection )
 	{
+		if ( !HasPieceCapacity() )
+		{
+			ClearGhost( player.SteamId );
+			Notify( player, new PluginNotice { Text = T( player, "Building limit reached ({0} pieces)", _config.MaxManagedPieces ), Seconds = 2f } );
+			return;
+		}
+
 		var prop = SpawnProp( model, RenderOrigin( piece ), piece.Yaw, true );
 		if ( prop == null || !prop.IsValid() )
 		{
@@ -501,7 +510,7 @@ public class TriangleBuilding : RustPlugin
 	void PlaceAttachment( RustPlayer player, TriangleBuildingSelection selection )
 	{
 		var item = selection.HeldItem;
-		if ( _props.Count >= MaxPieces || !Knows( player, item.Title ) || !CanPlaceHeldPiece( player, selection ) ) return;
+		if ( !Knows( player, item.Title ) || !CanPlaceHeldPiece( player, selection ) ) return;
 
 		var piece = ResolveAttachment( player, Aim( player, Reach ), item );
 		if ( piece == null ) return;
@@ -1052,7 +1061,7 @@ public class TriangleBuilding : RustPlugin
 				continue;
 			}
 			int kind = selection.Kind;
-			var candidate = CanPayTriangle( player, TriangleCost( player, selection ), selection.BeltSlot ) ? Resolve( player, kind ) : null;
+			var candidate = HasPieceCapacity() && CanPayTriangle( player, TriangleCost( player, selection ), selection.BeltSlot ) ? Resolve( player, kind ) : null;
 			UpdateGhost( player, ModelPath( kind ), candidate );
 		}
 	}
@@ -1129,7 +1138,7 @@ public class TriangleBuilding : RustPlugin
 		}
 		if ( ManagedSquareOrAttachment( player, selection, out var managed ) )
 		{
-			if ( managed == null || !CanPlaceHeldPiece( player, selection ) ) ClearGhost( player.SteamId );
+			if ( managed == null || !HasPieceCapacity() || !CanPlaceHeldPiece( player, selection ) ) ClearGhost( player.SteamId );
 			else UpdateGhost( player, PlacedModel( managed ), new TriangleBuildingPiece { Position = RenderOrigin( managed ), Yaw = managed.Yaw } );
 			return;
 		}
@@ -1149,7 +1158,8 @@ public class TriangleBuilding : RustPlugin
 			return;
 		}
 
-		var candidate = CanPlaceHeldPiece( player, selection ) ? (square ? ResolveSquare( player, aim ) : ResolveAttachment( player, aim, item )) : null;
+		var candidate = (square || HasPieceCapacity()) && CanPlaceHeldPiece( player, selection )
+			? (square ? ResolveSquare( player, aim ) : ResolveAttachment( player, aim, item )) : null;
 		if ( square && candidate != null ) candidate.Position -= Vector3.Up * SquareDeckHeight( item );
 		UpdateGhost( player, item.PlaceModel.Name, candidate );
 	}
@@ -1937,7 +1947,7 @@ public class TriangleBuilding : RustPlugin
 
 	void PlaceManaged( RustPlayer player, TriangleBuildingSelection selection, TriangleBuildingPiece piece )
 	{
-		if ( _props.Count >= MaxPieces || !Knows( player, selection.HeldItem.Title ) || !CanPlaceHeldPiece( player, selection ) ) return;
+		if ( !Knows( player, selection.HeldItem.Title ) || !CanPlaceHeldPiece( player, selection ) ) return;
 		var item = selection.HeldItem;
 		var origin = RenderOrigin( piece );
 		if ( !AllowsPlacement( player, item, origin, Rotation.FromYaw( piece.Yaw ) ) ) return;

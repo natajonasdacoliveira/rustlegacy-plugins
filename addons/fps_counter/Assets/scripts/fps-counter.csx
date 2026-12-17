@@ -12,7 +12,7 @@ if ( Game.ActiveScene != null && !Networking.IsDedicatedServer )
 	var fpsObject = Game.ActiveScene.CreateObject();
 	fpsObject.Name = "FPS Counter";
 	fpsObject.Tags.Add( "fps-counter-local" );
-	fpsObject.Flags = GameObjectFlags.DontDestroyOnLoad | GameObjectFlags.NotSaved;
+	fpsObject.Flags = GameObjectFlags.NotSaved;
 	fpsObject.NetworkMode = NetworkMode.Never;
 
 	var fpsScreen = fpsObject.Components.Create<ScreenPanel>();
@@ -87,6 +87,7 @@ public class LegacyFpsCounter : Component
 			_counter.Style.Set( (left ? "left: 16px;" : "right: 16px;") + (top ? "top: 14px;" : "bottom: 110px;") );
 			_sampleStart = now;
 			_frames = 0;
+			_fps = 0;
 			UpdateText();
 		}
 

@@ -59,6 +59,14 @@ public class TriangleBuildingRoofAnchor
 	public StructurePiece Native { get; set; }
 }
 
+public class TriangleBuildingSupports
+{
+	public Dictionary<int, TriangleBuildingPiece> Pieces { get; set; } = new Dictionary<int, TriangleBuildingPiece>();
+	public List<TriangleBuildingPiece> Walls { get; set; } = new List<TriangleBuildingPiece>();
+	public List<TriangleBuildingPiece> Pillars { get; set; } = new List<TriangleBuildingPiece>();
+	public List<StructurePiece> Native { get; set; } = new List<StructurePiece>();
+}
+
 public class TriangleBuildingData
 {
 	public int NextId { get; set; } = 1;
@@ -127,6 +135,7 @@ public class TriangleBuilding : RustPlugin
 
 	readonly Dictionary<int, GameObject> _props = new Dictionary<int, GameObject>();
 	readonly List<TriangleBuildingWallEnd> _wallEnds = new List<TriangleBuildingWallEnd>();
+	HashSet<Vector3> _nativeWallEndPillars = new HashSet<Vector3>();
 	readonly Dictionary<string, TriangleBuildingSelection> _placing = new Dictionary<string, TriangleBuildingSelection>();
 	readonly Dictionary<string, TriangleBuildingPreview> _previews = new Dictionary<string, TriangleBuildingPreview>();
 	RustPlayer _checkedFoundationPlayer;
@@ -923,12 +932,12 @@ public class TriangleBuilding : RustPlugin
 	}
 
 
-	bool WallAt( Scene scene, Vector3 position )
+	bool WallAt( Scene scene, Vector3 position, TriangleBuildingSupports supports = null )
 	{
-		foreach ( var existing in _data.Pieces )
-			if ( IsWall( existing ) && _props.ContainsKey( existing.Id ) && SameAnchor( existing.Position, position ) ) return true;
-		foreach ( var existing in scene.GetAllComponents<StructurePiece>() )
-			if ( IsWallType( existing.Type ) && SameAnchor( existing.WorldPosition, position ) ) return true;
+		foreach ( var existing in supports?.Walls ?? _data.Pieces )
+			if ( SameAnchor( existing.Position, position ) && _props.ContainsKey( existing.Id ) && (supports != null || IsWall( existing )) ) return true;
+		foreach ( var existing in supports?.Native ?? scene.GetAllComponents<StructurePiece>() )
+			if ( existing.IsValid() && IsWallType( existing.Type ) && SameAnchor( existing.WorldPosition, position ) ) return true;
 		return false;
 	}
 
@@ -1001,16 +1010,16 @@ public class TriangleBuilding : RustPlugin
 		return anchor.Native != null ? anchor : null;
 	}
 
-	bool HasPillar( Scene scene, Vector3 position, StructureMaterial? material )
+	bool HasPillar( Scene scene, Vector3 position, StructureMaterial? material, TriangleBuildingSupports supports = null )
 	{
-		foreach ( var piece in _data.Pieces )
+		foreach ( var piece in supports?.Pillars ?? _data.Pieces )
 		{
 			if ( string.IsNullOrEmpty( piece.Attachment ) || !SameAnchor( piece.Position, position ) || !_props.ContainsKey( piece.Id ) ) continue;
 			var item = ItemDatabase.Find( piece.Attachment );
 			if ( item != null && item.StructureType == StructureType.Pillar && (!material.HasValue || material.Value == item.StructureMaterial) ) return true;
 		}
-		foreach ( var piece in scene.GetAllComponents<StructurePiece>() )
-			if ( piece.Type == StructureType.Pillar && SameAnchor( piece.WorldPosition, position )
+		foreach ( var piece in supports?.Native ?? scene.GetAllComponents<StructurePiece>() )
+			if ( piece.IsValid() && piece.Type == StructureType.Pillar && SameAnchor( piece.WorldPosition, position )
 				&& (!material.HasValue || material.Value == piece.Definition.StructureMaterial) ) return true;
 		return false;
 	}
@@ -1586,7 +1595,7 @@ public class TriangleBuilding : RustPlugin
 		}
 	}
 
-	bool RemovePiece( TriangleBuildingPiece target, bool destroyed, bool requireSave = false )
+	bool RemovePiece( TriangleBuildingPiece target, bool destroyed, bool requireSave = false, Dictionary<int, TriangleBuildingPiece> supportPieces = null )
 	{
 		var previous = _data.Pieces;
 		var remaining = new List<TriangleBuildingPiece>();
@@ -1605,6 +1614,7 @@ public class TriangleBuilding : RustPlugin
 		}
 		foreach ( var piece in removed )
 		{
+			supportPieces?.Remove( piece.Id );
 			if ( _props.ContainsKey( piece.Id ) )
 			{
 				var door = InstalledDoor( _props[piece.Id].Scene, piece );
@@ -1623,7 +1633,16 @@ public class TriangleBuilding : RustPlugin
 		return true;
 	}
 
-	void SyncWallEnds()
+	HashSet<Vector3> NativePillarPositions( Scene scene )
+	{
+		var positions = new HashSet<Vector3>();
+		if ( scene == null ) return positions;
+		foreach ( var native in scene.GetAllComponents<StructurePiece>() )
+			if ( native.Type == StructureType.Pillar ) positions.Add( native.WorldPosition );
+		return positions;
+	}
+
+	void SyncWallEnds( HashSet<Vector3> nativePillars = null )
 	{
 		if ( _props.Count == 0 && _wallEnds.Count == 0 ) return;
 		Scene scene = null;
@@ -1640,11 +1659,8 @@ public class TriangleBuilding : RustPlugin
 			AddWallEnd( desired, piece, piece.Position - direction );
 			AddWallEnd( desired, piece, piece.Position + direction );
 		}
-		if ( scene != null && desired.Count > 0 )
-		{
-			foreach ( var native in scene.GetAllComponents<StructurePiece>() )
-				if ( native.Type == StructureType.Pillar ) realPillars.Add( native.WorldPosition );
-		}
+		_nativeWallEndPillars = nativePillars ?? NativePillarPositions( scene );
+		realPillars.AddRange( _nativeWallEndPillars );
 
 		for ( int i = _wallEnds.Count - 1; i >= 0; i-- )
 		{
@@ -1701,45 +1717,60 @@ public class TriangleBuilding : RustPlugin
 			if ( end.Wall.Id == wall.Id && end.Prop.IsValid() ) SetPropHealth( end.Prop, wall.Health );
 	}
 
-	bool HasRoofSupports( Scene scene, TriangleBuildingPiece foundation, bool metal, bool mixed = false )
+	bool HasRoofSupports( Scene scene, TriangleBuildingPiece foundation, bool metal, bool mixed = false, TriangleBuildingSupports supports = null )
 	{
 		StructureMaterial? material = mixed ? null : metal ? StructureMaterial.Metal : StructureMaterial.Wood;
 		foreach ( var vertex in Footprint( foundation ) )
-			if ( !HasPillar( scene, vertex, material ) ) return false;
+			if ( !HasPillar( scene, vertex, material, supports ) ) return false;
 		return true;
 	}
 
-	bool HasWallSupport( Scene scene, List<Vector3> corners )
+	bool HasWallSupport( Scene scene, List<Vector3> corners, TriangleBuildingSupports supports = null )
 	{
 		for ( int i = 0; i < corners.Count; i++ )
-			if ( WallAt( scene, (corners[i] + corners[(i + 1) % corners.Count]) * 0.5f ) ) return true;
+			if ( WallAt( scene, (corners[i] + corners[(i + 1) % corners.Count]) * 0.5f, supports ) ) return true;
 		return false;
 	}
 
 	void PruneUnsupportedPieces()
 	{
-		foreach ( var piece in _data.Pieces.ToArray() )
+		var snapshot = _data.Pieces.ToArray();
+		var supports = new TriangleBuildingSupports();
+		Scene scene = null;
+		foreach ( var piece in snapshot )
 		{
+			supports.Pieces.TryAdd( piece.Id, piece );
 			if ( !_props.TryGetValue( piece.Id, out var prop ) ) continue;
-			var scene = prop.Scene;
-			var foundation = _data.Pieces.Find( x => x.Id == piece.FoundationId );
-			var native = piece.NativeAnchor.HasValue ? FindNativeAnchor( scene, piece.NativeAnchor.Value, piece.NativeAnchorOwner ?? piece.Owner, piece.NativeCeilingAnchor ) : null;
+			scene = prop.Scene;
+			if ( string.IsNullOrEmpty( piece.Attachment ) ) continue;
+			var type = ItemDatabase.Find( piece.Attachment )?.StructureType;
+			if ( IsWallType( type ) ) supports.Walls.Add( piece );
+			else if ( type == StructureType.Pillar ) supports.Pillars.Add( piece );
+		}
+		if ( scene == null ) { SyncWallEnds(); return; }
+		supports.Native.AddRange( scene.GetAllComponents<StructurePiece>() );
+
+		foreach ( var piece in snapshot )
+		{
+			if ( !_props.ContainsKey( piece.Id ) ) continue;
+			supports.Pieces.TryGetValue( piece.FoundationId, out var foundation );
+			var native = piece.NativeAnchor.HasValue ? FindNativeAnchor( scene, piece.NativeAnchor.Value, piece.NativeAnchorOwner ?? piece.Owner, piece.NativeCeilingAnchor, supports ) : null;
 			if ( (piece.NativeAnchor.HasValue && native == null) || (piece.FoundationId != 0 && foundation == null) )
 			{
-				RemovePiece( piece, false );
+				RemovePiece( piece, false, false, supports.Pieces );
 				continue;
 			}
 			if ( piece.WallSupported )
 			{
 				var corners = native != null ? SquareCorners( SquareTop( native ), native.WorldRotation ) : Footprint( foundation ?? piece );
-				if ( !HasWallSupport( scene, corners ) ) RemovePiece( piece, false );
+				if ( !HasWallSupport( scene, corners, supports ) ) RemovePiece( piece, false, false, supports.Pieces );
 			}
 			else if ( IsWall( piece ) && !piece.Pillarless )
 			{
 				var direction = Rotation.FromYaw( piece.Yaw ) * Vector3.Forward * HalfEdge;
 				StructureMaterial? material = piece.Square || piece.ToolBuilt ? null : PieceItem( piece ).StructureMaterial;
-				if ( !HasPillar( scene, piece.Position - direction, material ) || !HasPillar( scene, piece.Position + direction, material ) )
-					RemovePiece( piece, false );
+				if ( !HasPillar( scene, piece.Position - direction, material, supports ) || !HasPillar( scene, piece.Position + direction, material, supports ) )
+					RemovePiece( piece, false, false, supports.Pieces );
 			}
 			else if ( piece.RequiresPillars )
 			{
@@ -1747,13 +1778,15 @@ public class TriangleBuilding : RustPlugin
 				{
 					var center = SquareTop( native );
 					foreach ( var vertex in SquareCorners( center, native.WorldRotation ) )
-						if ( !HasPillar( scene, vertex, null ) ) { RemovePiece( piece, false ); break; }
+						if ( !HasPillar( scene, vertex, null, supports ) ) { RemovePiece( piece, false, false, supports.Pieces ); break; }
 				}
-				else if ( foundation == null || !HasRoofSupports( scene, foundation, piece.Metal, piece.Square || piece.Twig || piece.ToolBuilt ) )
-					RemovePiece( piece, false );
+				else if ( foundation == null || !HasRoofSupports( scene, foundation, piece.Metal, piece.Square || piece.Twig || piece.ToolBuilt, supports ) )
+					RemovePiece( piece, false, false, supports.Pieces );
 			}
 		}
-		SyncWallEnds();
+		var nativePillars = NativePillarPositions( scene );
+		if ( !_nativeWallEndPillars.SetEquals( nativePillars ) || _wallEnds.Exists( end => !end.Prop.IsValid() ) )
+			SyncWallEnds( nativePillars );
 	}
 
 	List<Vector3> Footprint( TriangleBuildingPiece foundation ) => foundation.Square
@@ -1790,11 +1823,11 @@ public class TriangleBuilding : RustPlugin
 			? piece.Position - Vector3.Up * SquareDeckHeight( PieceItem( piece ) )
 			: piece.Position;
 
-	StructurePiece FindNativeAnchor( Scene scene, Vector3 position, string owner, bool ceiling = false )
+	StructurePiece FindNativeAnchor( Scene scene, Vector3 position, string owner, bool ceiling = false, TriangleBuildingSupports supports = null )
 	{
 		var type = ceiling ? StructureType.Ceiling : StructureType.Foundation;
-		foreach ( var square in scene.GetAllComponents<StructurePiece>() )
-			if ( square.Type == type && SameAnchor( square.WorldPosition, position ) && OwnerOf( square.GameObject ) == owner )
+		foreach ( var square in supports?.Native ?? scene.GetAllComponents<StructurePiece>() )
+			if ( square.IsValid() && square.Type == type && SameAnchor( square.WorldPosition, position ) && OwnerOf( square.GameObject ) == owner )
 				return square;
 		return null;
 	}
@@ -2180,7 +2213,7 @@ public class TriangleBuilding : RustPlugin
 		}
 		if ( replacement != oldProp ) RemoveProp( oldProp );
 		TrackProp( target, replacement );
-		SyncWallEnds();
+		if ( !repair ) SyncWallEnds();
 		SyncWallEndHealth( target );
 		SaveWorldSoon();
 		string sound = (repair ? metal : target.Metal) ? (repair ? "plugin_metal_hit" : "plugin_metal_sheet") : "plugin_wood_hit";

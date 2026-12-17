@@ -13,6 +13,8 @@ public class LootAroundConfig
 
 public class LootAround : RustPlugin
 {
+	// Native dropped-item bounds extend less than this from the bag origin.
+	const float DropBoundsPadding = 32f;
 	readonly HashSet<LootSack> _drops = new HashSet<LootSack>();
 	readonly Dictionary<string, NearbyView> _viewers = new Dictionary<string, NearbyView>();
 	float _range;
@@ -226,21 +228,29 @@ public class LootAround : RustPlugin
 	}
 
 	IEnumerable<LootSack> NearbyBags( RustPlayer player, Vector3 eye ) => _drops
-		.Where( bag => InRange( player, bag, eye ) )
-		.OrderBy( bag => (bag.WorldPosition + Vector3.Up * 6f - eye).LengthSquared );
+		.Where( bag => InRange( player, bag, eye, out _ ) )
+		.OrderBy( bag => (bag.WorldPosition - eye).LengthSquared );
 
-	bool InRange( RustPlayer player, LootSack bag, Vector3 eye ) => bag.IsValid() && bag.Scene == player.Scene
-		&& (bag.WorldPosition + Vector3.Up * 6f - eye).LengthSquared <= _range * _range;
+	bool InRange( RustPlayer player, LootSack bag, Vector3 eye, out Vector3 center )
+	{
+		center = default;
+		if ( !bag.IsValid() || bag.Scene != player.Scene ) return false;
+		float broadRange = _range + DropBoundsPadding;
+		if ( (bag.WorldPosition - eye).LengthSquared > broadRange * broadRange ) return false;
+		var bounds = bag.GameObject.GetBounds();
+		center = bounds.Center;
+		return (bounds.ClosestPoint( eye ) - eye).LengthSquared <= _range * _range;
+	}
 
 	ItemContainer ReachableContents( RustPlayer player, LootSack bag, Vector3 eye )
 	{
-		if ( !InRange( player, bag, eye ) ) return null;
+		if ( !InRange( player, bag, eye, out var point ) ) return null;
 		var target = bag.GameObject;
 		var contents = target.Components.Get<ItemContainer>();
 		if ( contents == null || contents.IsEmpty || Rooms.Apart( player.GameObject, target ) ) return null;
-		var point = target.WorldPosition + Vector3.Up * 6f;
-		var hit = player.Scene.Trace.Ray( eye, point ).IgnoreGameObjectHierarchy( player.GameObject ).IgnoreGameObjectHierarchy( target ).Run();
-		return hit.Hit || !PluginHost.CanLoot( player, target ) ? null : contents;
+		var hit = player.Scene.Trace.Ray( eye, point ).IgnoreGameObjectHierarchy( player.GameObject )
+			.IgnoreGameObjectHierarchy( target ).WithoutTags( "dropbag" ).Run();
+		return hit.Hit || hit.StartedSolid || !PluginHost.CanLoot( player, target ) ? null : contents;
 	}
 
 	bool TransferSlot( ItemContainer source, int slot, ItemContainer destination, ItemStack stack )

@@ -9,12 +9,14 @@ public class BaseWorkbench : RustPlugin
 {
 	bool _reportedLayoutError;
 	readonly HashSet<int> _benchRecipes = new HashSet<int>();
+	readonly HashSet<string> _coverageHud = new HashSet<string>();
 	readonly Dictionary<string, ItemDefinition> _structureModels = new Dictionary<string, ItemDefinition>( StringComparer.OrdinalIgnoreCase );
 
 	public override string Description => "Bancadas atendem cômodos ligados por portas e fundações em áreas abertas.";
 
 	public override void OnLoaded()
 	{
+		AddTranslations( "pt", new Dictionary<string, string> { ["WORKBENCH"] = "BANCADA" } );
 		foreach ( var blueprint in ItemDatabase.Blueprints.ToArray() )
 		{
 			if ( blueprint.Result == null || !blueprint.RequireWorkbench ) continue;
@@ -31,6 +33,7 @@ public class BaseWorkbench : RustPlugin
 			var item = ItemDatabase.Find( $"{grade} {kind}" );
 			if ( item?.PlaceModel != null ) _structureModels[item.PlaceModel.Name] = item;
 		}
+		Every( 0.75f, UpdateCoverageHud );
 	}
 
 	public override bool? CanCraft( RustPlayer player, ItemDefinition item, int amount )
@@ -38,9 +41,14 @@ public class BaseWorkbench : RustPlugin
 		if ( item == null || !_benchRecipes.Contains( item.ItemId ) ) return null;
 		if ( player?.Crafting == null ) return false;
 		if ( player.Crafting.NearWorkbench() ) return null;
+		return HasExtendedAccess( player ) ? null : false;
+	}
+
+	bool HasExtendedAccess( RustPlayer player )
+	{
 		try
 		{
-			if ( HasBaseWorkbench( player ) ) return null;
+			return HasBaseWorkbench( player );
 		}
 		catch ( Exception error )
 		{
@@ -51,6 +59,28 @@ public class BaseWorkbench : RustPlugin
 			}
 		}
 		return false;
+	}
+
+	void UpdateCoverageHud()
+	{
+		foreach ( var player in Players )
+		{
+			bool extended = player.Crafting != null && !player.IsDead && !player.Crafting.NearWorkbench() && HasExtendedAccess( player );
+			if ( !extended )
+			{
+				if ( _coverageHud.Remove( player.SteamId ) ) RemoveHud( player, "coverage" );
+				continue;
+			}
+			if ( !_coverageHud.Add( player.SteamId ) ) continue;
+			SetHud( player, "coverage", new PluginHudBlock { Css = "display: none", Text = T( player, "WORKBENCH" ) } );
+		}
+	}
+
+	public override void OnPlayerDisconnected( RustPlayer player ) => _coverageHud.Remove( player.SteamId );
+
+	public override void OnUnloaded()
+	{
+		foreach ( var player in Players ) RemoveHud( player, "coverage" );
 	}
 
 	bool HasBaseWorkbench( RustPlayer player )

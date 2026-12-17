@@ -1,0 +1,13 @@
+{
+  "Title": "BaseWorkbench HUD",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "base_workbench",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx",
+  "Metadata": {
+    "ParentPackage": "redfive.rustlegacy"
+  }
+}

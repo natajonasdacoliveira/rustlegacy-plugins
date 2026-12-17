@@ -1,0 +1,11 @@
+{
+  "Title": "Loot Around",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "loot_around",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx",
+  "Metadata": { "ParentPackage": "redfive.rustlegacy" }
+}

@@ -46,8 +46,6 @@ public class BuildWheelRadialClient : Component
 	int IconRadius => (InnerRadius + RingRadius) / 2;
 	readonly Dictionary<string, string> _itemIcons = new Dictionary<string, string>
 	{
-		["buildingtools_plan"] = "building_plan",
-		["buildingtools_hammer"] = "building_hammer_item",
 		["trianglebuilding_piece_1"] = "triangle_foundation",
 		["trianglebuilding_piece_2"] = "triangle_roof",
 		["trianglebuilding_piece_3"] = "triangle_metal_foundation",
@@ -63,6 +61,8 @@ public class BuildWheelRadialClient : Component
 	Label _title;
 	Label _detail;
 	Texture _wheelGrain;
+	Texture _planIcon;
+	double _nextPlanIconUpdate;
 	string _lastPayload;
 	string _material;
 	string _payment;
@@ -110,6 +110,7 @@ public class BuildWheelRadialClient : Component
 			_lastPayload = null;
 			return;
 		}
+		UpdatePlanIcon();
 		bool placing = player.PlacingTool?.Contains( PlacementCursor ) == true;
 		UpdatePlacementFocus( placing );
 		bool escapeHandled = _escapeFrames > 0;
@@ -519,6 +520,30 @@ public class BuildWheelRadialClient : Component
 			icon.StateHasChanged();
 		foreach ( var child in panel.Children )
 			RefreshItemIcons( child );
+	}
+
+	void UpdatePlanIcon()
+	{
+		if ( RealTime.NowDouble < _nextPlanIconUpdate || ItemVariants.Find( "buildingtools_plan" ) == null ) return;
+		_nextPlanIconUpdate = RealTime.NowDouble + 0.5d;
+		if ( _planIcon == null )
+		{
+			var texture = Texture.Load( "https://files.facepunch.com/rust/item/building.planner_512.png" );
+			_planIcon = texture != null && !texture.IsError ? texture : Texture.Load( "ui/icons/blueprint_icon.png" );
+		}
+		foreach ( var component in Scene.GetAllComponents<PanelComponent>() ) ApplyPlanIcon( component.Panel );
+	}
+
+	void ApplyPlanIcon( Panel panel )
+	{
+		if ( panel == null ) return;
+		if ( panel is ItemIcon icon && icon.Stack.Definition?.DisplayTitle == "Building Plan" )
+		{
+			foreach ( var child in icon.Children )
+				if ( child.HasClass( "image" ) && child.Style.BackgroundImage != _planIcon ) child.Style.SetBackgroundImage( _planIcon );
+			return;
+		}
+		foreach ( var child in panel.Children ) ApplyPlanIcon( child );
 	}
 
 	string IconPath( string icon ) => $"ui/icons/{IconDirectory}{icon}.png";

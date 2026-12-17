@@ -626,7 +626,7 @@ public class TriangleBuilding : RustPlugin
 			if ( walls && ResolveRoofAtWall( player, aim, piece, out var attached, showBlocked ) ) return attached;
 			if ( support != null && !support.Square && MayUseBuilding( player, support.Owner ) && !HasRoof( support.Id )
 				&& (walls ? HasWallSupport( player.Scene, Footprint( support ) ) : HasRoofSupports( player.Scene, support, piece.Metal, ToolsActive() ))
-				&& RoofFits( player.Scene, support.Position, Footprint( support ) ) )
+				&& RoofFits( player.Scene, support.Position, Footprint( support ), Model.Load( RoofModel ) ) )
 			{
 				piece.FoundationId = support.Id;
 				piece.Position = support.Position;
@@ -710,7 +710,7 @@ public class TriangleBuilding : RustPlugin
 			candidate.Position = midpoint + normal * (candidate.Square ? HalfEdge : InnerRadius);
 			candidate.Yaw = yaw;
 			if ( mayUse && (candidate.Position - player.WorldPosition).LengthSquared <= 290f * 290f
-				&& RoofFits( player.Scene, candidate.Position, Footprint( candidate ) ) )
+				&& RoofFits( player.Scene, candidate.Position, Footprint( candidate ), Model.Load( PlacedModel( candidate ) ) ) )
 			{
 				candidate.WallSupported = true;
 				roof = candidate;
@@ -725,21 +725,47 @@ public class TriangleBuilding : RustPlugin
 		return true;
 	}
 
-	bool RoofFits( Scene scene, Vector3 center, List<Vector3> footprint )
+	bool RoofFits( Scene scene, Vector3 center, List<Vector3> footprint, Model model )
 	{
+		var slab = RoofSlab( center, model );
 		foreach ( var piece in _data.Pieces )
-			if ( _props.ContainsKey( piece.Id ) && Math.Abs( piece.Position.z - center.z ) < 8f
+			if ( _props.ContainsKey( piece.Id )
 				&& (piece.Position - center).WithZ( 0f ).LengthSquared < 280f * 280f
-				&& PieceItem( piece )?.StructureType == StructureType.Ceiling && Overlaps( footprint, Footprint( piece ) ) ) return false;
+				&& PieceItem( piece )?.StructureType == StructureType.Ceiling
+				&& SlabsIntersect( slab, RoofSlab( piece.Position, Model.Load( PlacedModel( piece ) ) ) )
+				&& Overlaps( footprint, Footprint( piece ) ) ) return false;
 		foreach ( var piece in scene.GetAllComponents<StructurePiece>() )
-			if ( piece.Type == StructureType.Ceiling && Math.Abs( piece.WorldPosition.z - center.z ) < 8f
+			if ( piece.Type == StructureType.Ceiling
 				&& (piece.WorldPosition - center).WithZ( 0f ).LengthSquared < 280f * 280f
+				&& SlabsIntersect( slab, RoofSlab( piece.WorldPosition, piece.Definition.PlaceModel ) )
 				&& Overlaps( footprint, SquareCorners( piece.WorldPosition, piece.WorldRotation ) ) ) return false;
 		return true;
 	}
 
+	Vector2 RoofSlab( Vector3 origin, Model model )
+	{
+		var bounds = model.PhysicsBounds.Size.z > 0f ? model.PhysicsBounds : model.Bounds;
+		return new Vector2( origin.z + bounds.Mins.z, origin.z + bounds.Maxs.z );
+	}
+
+	bool SlabsIntersect( Vector2 first, Vector2 second ) => first.x < second.y - 0.25f && second.x < first.y - 0.25f;
+
+	bool AimingInsideFoundation( RustPlayer player, PluginAim aim )
+	{
+		if ( aim?.Target == null || aim.Normal.z < 0.85f ) return false;
+		var managed = FindPiece( aim.Target );
+		var native = NativeFoundation( aim.Target );
+		var footprint = managed != null && IsManagedFoundation( managed ) ? Footprint( managed )
+			: native != null ? SquareCorners( SquareTop( native ), native.WorldRotation ) : null;
+		if ( footprint == null ) return false;
+		// Only an intentional edge aim can snap off the top of an occupied foundation.
+		float edgeBand = FreeFoundationGap( player ).HasValue ? PreferFreeSnapRange() : EdgeAimDistance;
+		return EdgeDistance( aim.Point, footprint, out _, out _ ) > edgeBand;
+	}
+
 	bool PlaceFoundation( RustPlayer player, TriangleBuildingPiece piece, PluginAim aim, TriangleBuildingPiece support, bool allowGround = true )
 	{
+		if ( AimingInsideFoundation( player, aim ) ) return false;
 		var gap = FreeFoundationGap( player );
 		if ( gap.HasValue && PlaceGroundFoundation( player, piece, aim, gap.Value ) ) return true;
 		float assistRange = gap.HasValue ? PreferFreeSnapRange() : float.MaxValue;
@@ -1402,9 +1428,9 @@ public class TriangleBuilding : RustPlugin
 			var prop = SpawnProp( model, piece.Position, piece.Yaw, false );
 			if ( prop == null || !prop.IsValid() ) return;
 			SetPropFor( prop, player );
-			SetPropLook( prop, piece.BlockedPreview ? "#ef5c556e" : "#76ce906b" );
 			var renderer = prop.Components.Get<ModelRenderer>();
 			if ( renderer != null ) renderer.MaterialOverride = Material.Load( GhostMaterial );
+			SetGhostLook( prop, piece.BlockedPreview );
 			_previews[player.SteamId] = new TriangleBuildingPreview
 			{
 				Prop = prop, Position = piece.Position, Yaw = piece.Yaw, Model = model, Blocked = piece.BlockedPreview
@@ -1415,13 +1441,22 @@ public class TriangleBuilding : RustPlugin
 		bool colorChanged = preview.Blocked != piece.BlockedPreview;
 		if ( colorChanged )
 		{
-			SetPropLook( preview.Prop, piece.BlockedPreview ? "#ef5c556e" : "#76ce906b" );
+			SetGhostLook( preview.Prop, piece.BlockedPreview );
 			preview.Blocked = piece.BlockedPreview;
 		}
 		if ( (preview.Position - piece.Position).Length < 1f && Math.Abs( preview.Yaw - piece.Yaw ) < 0.5f ) return;
 		MoveProp( preview.Prop, piece.Position, piece.Yaw, lockToSocket || colorChanged ? 0f : 0.08f );
 		preview.Position = piece.Position;
 		preview.Yaw = piece.Yaw;
+	}
+
+	void SetGhostLook( GameObject prop, bool blocked )
+	{
+		string tint = blocked ? "#ef5c556e" : "#76ce906b";
+		SetPropLook( prop, tint );
+		var sceneObject = prop.Components.Get<ModelRenderer>()?.SceneObject;
+		if ( sceneObject.IsValid() && Color.TryParse( tint, out var color ) )
+			sceneObject.Attributes.Set( "GhostColor", new Vector4( color.r, color.g, color.b, color.a ) );
 	}
 
 	void ClearGhost( string owner )
@@ -2060,6 +2095,7 @@ public class TriangleBuilding : RustPlugin
 		{
 			if ( !selection.Plan ) return false;
 			var foundation = new TriangleBuildingPiece { Square = true, Attachment = item.Title, Owner = player.SteamId };
+			if ( AimingInsideFoundation( player, aim ) ) return true;
 			var gap = FreeFoundationGap( player );
 			if ( gap.HasValue )
 			{
@@ -2129,7 +2165,7 @@ public class TriangleBuilding : RustPlugin
 		{
 			candidate.WallSupported = walls;
 			candidate.RequiresPillars = !walls;
-			if ( !RoofFits( player.Scene, center, corners )
+			if ( !RoofFits( player.Scene, center, corners, item.PlaceModel )
 				|| !(walls ? HasWallSupport( player.Scene, corners ) : HasRoofSupports( player.Scene, candidate, candidate.Metal, true )) )
 			{
 				piece = Blocked( candidate, showBlocked );

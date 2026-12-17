@@ -56,6 +56,7 @@ public class BuildingTools : RustPlugin
 	readonly Dictionary<string, BuildingHammerMenu> _hammerMenus = new Dictionary<string, BuildingHammerMenu>();
 	readonly Dictionary<string, RealTimeUntil> _hammerSwings = new Dictionary<string, RealTimeUntil>();
 	readonly Dictionary<string, string> _hammerHealth = new Dictionary<string, string>();
+	readonly Dictionary<string, TimeSince> _planEquips = new Dictionary<string, TimeSince>();
 	BuildingToolsConfig _config;
 	int _hammerRevision;
 	int _planRevision;
@@ -129,7 +130,7 @@ public class BuildingTools : RustPlugin
 		AddCommand( "buildinghammer", HammerCommand, "Repair, upgrade or remove a piece", false, "[menu|repair|upgrade|upgrade-metal|rotate|remove] [auto|recipe]" );
 		LoadPlan();
 		foreach ( var player in Players ) OnPlayerConnected( player );
-		Every( 0.1f, UpdateHammer );
+		Every( 0.1f, UpdateHeldTools );
 	}
 
 	public override void OnUnloaded()
@@ -150,13 +151,15 @@ public class BuildingTools : RustPlugin
 		_hammerMenus.Remove( player.SteamId );
 		_hammerSwings.Remove( player.SteamId );
 		_hammerHealth.Remove( player.SteamId );
+		_planEquips.Remove( player.SteamId );
 	}
 
-	void UpdateHammer()
+	void UpdateHeldTools()
 	{
 		long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 		foreach ( var player in Players )
 		{
+			ResumePlanOnEquip( player );
 			if ( _hammerMenus.TryGetValue( player.SteamId, out var menu )
 				&& (!InHammerReach( player, menu ) || (menu.RemovalDeadline > 0 && now >= menu.RemovalDeadline)) )
 				CloseHammer( player );
@@ -594,6 +597,24 @@ public class BuildingTools : RustPlugin
 		AddCommand( "buildingplanhold", OpenPlanHold, "Open the plan while holding its bind", false, "<gesture>" );
 		AddCommand( "buildingplanpick", PickPlanPiece, "Select a construction piece", false, "<piece>" );
 		AddCommand( "buildingplanclose", ClosePlan, "Close the construction selector" );
+	}
+
+	void ResumePlanOnEquip( RustPlayer player )
+	{
+		if ( !Holds( player, PlanId ) )
+		{
+			_planEquips.Remove( player.SteamId );
+			return;
+		}
+
+		var equippedAt = player.Inventory.SinceActiveSlotChanged;
+		if ( _planEquips.TryGetValue( player.SteamId, out var previous ) && previous.Equals( equippedAt ) ) return;
+		if ( !Ready() ) return;
+
+		// Restore once per equip so cancelling the preview keeps it closed until the next equip.
+		_planEquips[player.SteamId] = equippedAt;
+		if ( string.IsNullOrEmpty( player.PlacingTool ) && _lastPlanPieces.TryGetValue( player.SteamId, out var number ) )
+			SelectPlanPiece( player, number );
 	}
 
 	public override void OnPlayerConnected( RustPlayer player )

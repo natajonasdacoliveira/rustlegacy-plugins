@@ -47,7 +47,7 @@ public class BuildWheelRadialClient : Component
 	readonly Dictionary<string, string> _itemIcons = new Dictionary<string, string>
 	{
 		["buildingtools_plan"] = "building_plan",
-		["buildingtools_hammer"] = "building_hammer",
+		["buildingtools_hammer"] = "building_hammer_item",
 		["trianglebuilding_piece_1"] = "triangle_foundation",
 		["trianglebuilding_piece_2"] = "triangle_roof",
 		["trianglebuilding_piece_3"] = "triangle_metal_foundation",
@@ -390,7 +390,7 @@ public class BuildWheelRadialClient : Component
 		{
 			e.StopPropagation();
 			if ( _wheelGesture == 0 ) Confirm( false );
-			else if ( HoverIndex() < 0 ) Close();
+			else if ( HoverIndex( true ) < 0 ) Close();
 		} );
 		_overlay.AddEventListener( "onescape", OnEscape );
 		_overlay.Focus();
@@ -587,7 +587,7 @@ public class BuildWheelRadialClient : Component
 		} );
 	}
 
-	int HoverIndex()
+	int HoverIndex( bool ringOnly = false )
 	{
 		if ( _options.Count == 0 || _wheel == null ) return -1;
 		var point = Mouse.Position;
@@ -601,7 +601,8 @@ public class BuildWheelRadialClient : Component
 
 		var offset = (point - wheelBox.Center) * (Radius * 2 / wheelBox.Width);
 		float distance = offset.LengthSquared;
-		if ( distance < InnerRadius * InnerRadius || distance > RingRadius * RingRadius ) return -1;
+		if ( distance < InnerRadius * InnerRadius ) return -1;
+		if ( (ringOnly || _wheelGesture == 0) && distance > RingRadius * RingRadius ) return -1;
 		double sector = Math.Atan2( offset.x, -offset.y ) * _options.Count / (2d * Math.PI);
 		return ((int)Math.Floor( sector + 0.5d ) + _options.Count) % _options.Count;
 	}

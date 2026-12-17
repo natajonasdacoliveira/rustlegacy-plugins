@@ -40,21 +40,18 @@ public class TwigBuildingView : Component
 	const float InnerRadius = 56.8257f;
 	readonly List<TwigBuildingVisual> _visuals = new List<TwigBuildingVisual>();
 	readonly Dictionary<string, Model> _models = new Dictionary<string, Model>();
-	Material _bark;
+	Material _legacyWood;
 	double _nextUpdate;
 
 	protected override void OnUpdate()
 	{
 		if ( RealTime.NowDouble < _nextUpdate ) return;
 		_nextUpdate = RealTime.NowDouble + 0.16d;
-		if ( _bark == null )
+		if ( _legacyWood == null )
 		{
-			const string path = "ui/icons/legacy_construction/twig_bark.png";
-			if ( !FileSystem.Mounted.FileExists( path ) ) return;
-			var texture = Texture.Load( path );
-			if ( texture == null || texture.IsError ) return;
-			_bark = Material.Load( "materials/default/white.vmat" ).CreateCopy( "construction_twig_bark" );
-			_bark.Set( "g_tColor", texture );
+			var material = Material.Load( "models/legacy/_shared/materials/wood_planks_02.vmat" );
+			if ( material == null || material.IsError ) return;
+			_legacyWood = material;
 		}
 
 		for ( int i = _visuals.Count - 1; i >= 0; i-- )
@@ -87,7 +84,7 @@ public class TwigBuildingView : Component
 			branches.LocalTransform = new Transform( Vector3.Zero, Rotation.Identity, Vector3.One );
 			var renderer = branches.Components.Create<ModelRenderer>();
 			renderer.Model = replacement ?? stock.Model;
-			if ( replacement == null ) renderer.MaterialOverride = _bark;
+			if ( replacement == null ) renderer.MaterialOverride = _legacyWood;
 			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			_visuals.Add( new TwigBuildingVisual { Piece = prop, Stock = stock, Branches = branches, StockShadows = stock.RenderType } );
 			stock.RenderType = ModelRenderer.ShadowRenderType.ShadowsOnly;
@@ -142,7 +139,7 @@ public class TwigBuildingView : Component
 			bool foundation = asset.EndsWith( "/foundation.vmdl" );
 			Deck( geometry, foundation ? -3f : 154f, true, foundation );
 		}
-		return geometry.Build( _bark );
+		return geometry.Build( _legacyWood );
 	}
 
 	void WallPanel( TwigMesh geometry, float left, float right, float bottom, float top )

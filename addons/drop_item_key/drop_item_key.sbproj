@@ -1,0 +1,11 @@
+{
+  "Title": "Drop Item Key",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "drop_item_key",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx",
+  "Metadata": { "ParentPackage": "redfive.rustlegacy" }
+}

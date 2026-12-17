@@ -37,6 +37,7 @@ public class ConstructionControls : Component
 	const string CraftingKey = "BuildingTools.crafting\t";
 	const string HammerKey = "BuildingTools.hammer\t";
 	const string HammerHealthKey = "BuildingTools.hammer-health\t";
+	const string FoundationSnapKey = "SnapAssist.foundation-snap\t";
 	const string IconDirectory = "legacy_construction/";
 	const string PlacementCursor = "models/triangular_building/cursor.vmdl";
 	// Rust Legacy discards plugin commands less than 150 ms after the previous command.
@@ -59,6 +60,7 @@ public class ConstructionControls : Component
 	Panel _targetHealth;
 	Panel _targetHealthFill;
 	Label _targetHealthLabel;
+	Label _foundationSnapHint;
 	Panel _wheel;
 	Label _title;
 	Label _detail;
@@ -75,6 +77,10 @@ public class ConstructionControls : Component
 	int _escapeFrames;
 	string _lastBindPayload;
 	string _buildBind;
+	string _lastSnapPayload;
+	string _snapBind;
+	string _snapStatus;
+	bool _snapHintDirty;
 	bool _holdAvailable;
 	string _gestureAction;
 	string _gestureItem;
@@ -122,6 +128,9 @@ public class ConstructionControls : Component
 		if ( !rightDown ) _rightHandled = false;
 		if ( !bindDown ) _bindHandled = false;
 		string held = player.Inventory?.ActiveStack.Definition?.DisplayTitle;
+		bool plan = held == "Building Plan";
+		bool paused = PauseMenu.IsPaused || Game.IsPaused || Game.IsMainMenuVisible;
+		UpdateFoundationSnapHint( plan && !paused && !player.UiOpen );
 		if ( _overlay != null && ((_twig && held != "Building Plan") || (_hammer && held != "Building Hammer")) )
 		{
 			Close();
@@ -134,7 +143,6 @@ public class ConstructionControls : Component
 			return;
 		}
 
-		bool paused = PauseMenu.IsPaused || Game.IsPaused || Game.IsMainMenuVisible;
 		UpdateTargetHealth( held == "Building Hammer" && !paused && !player.UiOpen && _overlay == null && _gestureAction == null && !Mouse.Visible );
 		if ( _gestureAction != null )
 		{
@@ -153,7 +161,6 @@ public class ConstructionControls : Component
 		}
 		else if ( _overlay == null && !paused && !Mouse.Visible )
 		{
-			bool plan = held == "Building Plan";
 			bool hammer = held == "Building Hammer";
 			if ( (hammer || (_holdAvailable && plan)) && rightDown && !_rightHandled )
 			{
@@ -164,6 +171,10 @@ public class ConstructionControls : Component
 			{
 				_bindHandled = true;
 				BeginGesture( _buildBind, held );
+			}
+			else if ( plan && !player.UiOpen && !player.ClickClosedUi && _snapBind != null && _snapBind != _buildBind && Input.Pressed( _snapBind ) )
+			{
+				Send( "/snap plan" );
 			}
 			else if ( hammer && !placing && !player.UiOpen && !player.ClickClosedUi )
 			{
@@ -219,6 +230,7 @@ public class ConstructionControls : Component
 		string build = null;
 		string hammer = null;
 		string bind = null;
+		string snap = null;
 		_hideBuildingRecipes = false;
 		_healthPayload = null;
 		foreach ( var line in player.PluginBlocks )
@@ -227,15 +239,26 @@ public class ConstructionControls : Component
 			else if ( line.StartsWith( HammerHealthKey ) ) _healthPayload = line.Substring( HammerHealthKey.Length );
 			else if ( line.StartsWith( BlockKey ) ) build = line.Substring( BlockKey.Length );
 			else if ( line.StartsWith( BindKey ) ) bind = line.Substring( BindKey.Length );
+			else if ( line.StartsWith( FoundationSnapKey ) ) snap = line.Substring( FoundationSnapKey.Length );
 			else if ( line.StartsWith( CraftingKey ) ) _hideBuildingRecipes = true;
 		}
 
 		if ( bind != _lastBindPayload )
 		{
 			_lastBindPayload = bind;
+			_snapHintDirty = true;
 			var config = bind == null ? null : Json.Deserialize<PluginHudBlock>( bind );
 			_holdAvailable = config != null;
 			_buildBind = config != null && int.TryParse( config.Text, out var slot ) && slot >= 1 && slot <= 4 ? $"PluginKey{slot}" : null;
+		}
+		if ( snap != _lastSnapPayload )
+		{
+			_lastSnapPayload = snap;
+			_snapHintDirty = true;
+			var block = snap == null ? null : Json.Deserialize<PluginHudBlock>( snap );
+			var values = block?.Text?.Split( '|' );
+			_snapStatus = values?.Length == 2 ? values[1] : null;
+			_snapBind = values?.Length == 2 && int.TryParse( values[0], out var slot ) && slot >= 1 && slot <= 4 ? $"PluginKey{slot}" : null;
 		}
 
 		string payload = _gestureItem == "Building Hammer" ? hammer : _gestureAction != null ? build : hammer ?? build;
@@ -244,6 +267,30 @@ public class ConstructionControls : Component
 		if ( payload == null && _wheelGesture != 0 ) ClearGesture();
 		Hide();
 		if ( payload != null ) Show( payload );
+	}
+
+	void UpdateFoundationSnapHint( bool visible )
+	{
+		if ( !visible || string.IsNullOrEmpty( _snapStatus ) )
+		{
+			if ( _foundationSnapHint?.IsValid == true ) _foundationSnapHint.Delete( true );
+			_foundationSnapHint = null;
+			return;
+		}
+		if ( _foundationSnapHint?.IsValid != true )
+		{
+			var root = _screen.GetPanel();
+			if ( root == null ) return;
+			_foundationSnapHint = root.AddChild<Label>( "building-foundation-snap" );
+			_foundationSnapHint.Style.Set( "position: absolute; left: 50%; bottom: 124px; transform: translateX(-50%); padding: 5px 10px; " +
+				"font-size: 15px; font-weight: 700; color: #fff6e8; background-color: #13181bf5; border: 1px solid #ffffff30; " +
+				"border-radius: 4px; pointer-events: none;" );
+		}
+		else if ( !_snapHintDirty ) return;
+		_snapHintDirty = false;
+		string key = _snapBind != null && _snapBind != _buildBind ? Input.GetButtonOrigin( _snapBind, true ) : null;
+		string text = string.IsNullOrEmpty( key ) ? _snapStatus : $"[{key}]  {_snapStatus}";
+		if ( _foundationSnapHint.Text != text ) _foundationSnapHint.Text = text;
 	}
 
 	void UpdateTargetHealth( bool visible )
@@ -683,6 +730,7 @@ public class ConstructionControls : Component
 		ClearGesture();
 		Hide();
 		HideTargetHealth();
+		UpdateFoundationSnapHint( false );
 		ClearPlacementFocus();
 		RestoreCraftingPanels();
 	}

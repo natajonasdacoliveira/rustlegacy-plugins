@@ -51,21 +51,32 @@ public class NoPillars : RustPlugin
 		Every( 1f, Prune );
 	}
 
-	public override string OnPluginCall( string method, string[] args ) => method == "wall-support" ? "1" : null;
+	public override string OnPluginCall( string method, string[] args )
+	{
+		if ( method == "wall-support" ) return "1";
+		if ( method != "hammer-health" || args.Length != 1 || !Guid.TryParse( args[0], out var id ) ) return null;
+		foreach ( var pair in _placed )
+		{
+			if ( !pair.Value.IsValid() || pair.Value.Id != id ) continue;
+			var item = ItemDatabase.Find( pair.Key.Item );
+			return item == null ? null : $"{(int)Math.Ceiling( pair.Key.Health )}|{(int)Math.Ceiling( item.MaxHealth )}";
+		}
+		return null;
+	}
 
 	void Refresh()
 	{
 		foreach ( var player in Players )
 		{
 			if ( player.IsDead || Playing( player ) != "" || player.Inventory == null ) { Cancel( player ); continue; }
-			var item = player.Inventory.ActiveStack.Definition;
 			_placing.TryGetValue( player.SteamId, out var selection );
-			if ( selection != null && (item != selection.Item || player.Inventory.ActiveSlotIndex != selection.Slot || string.IsNullOrEmpty( player.PlacingTool )) )
+			if ( selection != null && (!HasPlacementItem( player, selection ) || string.IsNullOrEmpty( player.PlacingTool )) )
 			{
 				Cancel( player );
 				continue;
 			}
 			if ( selection == null && !string.IsNullOrEmpty( player.PlacingTool ) ) continue;
+			var item = selection?.Item ?? player.Inventory.ActiveStack.Definition;
 			if ( item?.PlaceModel == null ) continue;
 
 			Vector3 position;
@@ -75,7 +86,8 @@ public class NoPillars : RustPlugin
 				var frame = AimedFrame( player );
 				if ( frame == null ) { Cancel( player ); continue; }
 				var mount = BuildingPlacer.SocketTransform( item, _placed[frame], 0 );
-				position = mount.Item1;
+				// The installed door rotates around the socket and renders its leaf at the center.
+				position = mount.Item1 + mount.Item2.Forward * (item.PlaceModel.Bounds.Size.x * 0.5f);
 				rotation = mount.Item2;
 			}
 			else
@@ -91,6 +103,7 @@ public class NoPillars : RustPlugin
 			{
 				selection = new NoPillarsPlacement { Item = item, Slot = player.Inventory.ActiveSlotIndex };
 				_placing.Add( player.SteamId, selection );
+				if ( IsDoor( item ) ) HoldSlot( player, 0 );
 				StartPlacing( player, new PluginPlacing { Model = item.PlaceModel.Name, Label = item.DisplayTitle, Reach = 6f, Color = "#ffffff00", Upright = true } );
 			}
 			if ( selection.Preview == null )
@@ -102,7 +115,7 @@ public class NoPillars : RustPlugin
 				var renderer = selection.Preview.Components.Get<ModelRenderer>();
 				if ( renderer != null ) renderer.MaterialOverride = Material.Load( GhostMaterial );
 			}
-			else if ( selection.Position != position || selection.Yaw != rotation.Yaw() ) MoveProp( selection.Preview, position, rotation.Yaw(), 0.08f );
+			else if ( selection.Position != position || selection.Yaw != rotation.Yaw() ) MoveProp( selection.Preview, position, rotation.Yaw(), IsDoor( item ) ? 0f : 0.08f );
 			selection.Position = position;
 			selection.Yaw = rotation.Yaw();
 		}
@@ -158,11 +171,13 @@ public class NoPillars : RustPlugin
 
 	bool IsWall( StructureType? type ) => type == StructureType.Wall || type == StructureType.Doorway || type == StructureType.WindowWall;
 	bool IsDoor( ItemDefinition item ) => item.DeployableType == DeployableType.Door && item.Title != "Wood Gate";
+	bool HasPlacementItem( RustPlayer player, NoPillarsPlacement selection ) => IsDoor( selection.Item )
+		? player.Inventory.ActiveStack.IsEmpty && player.Inventory.Get( selection.Slot ).Definition == selection.Item
+		: player.Inventory.ActiveSlotIndex == selection.Slot && player.Inventory.ActiveStack.Definition == selection.Item;
 
 	public override void OnPlaced( RustPlayer player, Vector3 position, float yaw, float pitch, float roll )
 	{
-		if ( !_placing.TryGetValue( player.SteamId, out var selection ) || player.IsDead || player.Inventory.ActiveSlotIndex != selection.Slot
-			|| player.Inventory.ActiveStack.Definition != selection.Item ) return;
+		if ( !_placing.TryGetValue( player.SteamId, out var selection ) || player.IsDead || !HasPlacementItem( player, selection ) ) return;
 		if ( IsDoor( selection.Item ) ) { PlaceDoor( player, selection ); return; }
 		var piece = Candidate( player, selection.Item );
 		if ( piece == null || !PluginHost.CanBuild( player, selection.Item, piece.Position ) || !Restore( piece ) ) return;
@@ -326,5 +341,7 @@ public class NoPillars : RustPlugin
 		if ( selection.Preview != null ) RemoveProp( selection.Preview );
 		_placing.Remove( player.SteamId );
 		StopPlacing( player );
+		if ( IsDoor( selection.Item ) && !player.IsDead && HasPlacementItem( player, selection ) )
+			HoldSlot( player, selection.Slot - PlayerInventory.BeltStart + 1 );
 	}
 }

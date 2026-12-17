@@ -169,6 +169,16 @@ public class ConstructionControls : Component
 			{
 				if ( SwingHammer( player ) ) Send( "/buildinghammer hit" );
 			}
+			else if ( plan && placing && ServerConfig.InventoryComfort && !player.UiOpen && !player.ClickClosedUi )
+			{
+				// The game reserves scroll for stock placement. The plan cursor uses its own snap resolver.
+				int step = -Math.Sign( Input.MouseWheel.y );
+				if ( step != 0 )
+				{
+					int slots = PlayerInventory.BeltSlots;
+					player.Inventory.ActiveBeltSlot = (player.Inventory.ActiveBeltSlot + step + slots) % slots;
+				}
+			}
 		}
 
 		if ( _overlay == null ) return;

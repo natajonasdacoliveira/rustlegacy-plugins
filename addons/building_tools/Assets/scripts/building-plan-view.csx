@@ -22,6 +22,8 @@ public class BuildingPlanView : Component
 	const float SheetHeight = 10f;
 	// The published view model provides the hands and idle pose.
 	readonly StringToken _propBone = new StringToken( "hammer_handle" );
+	readonly Rotation _paperRotation = Rotation.From( new Angles( 11f, 14f, 8f ) );
+	GameObject _rig;
 	SkinnedModelRenderer _hands;
 	GameObject _firstLeaf;
 	GameObject _secondLeaf;
@@ -41,33 +43,35 @@ public class BuildingPlanView : Component
 			return;
 		}
 
-		if ( _hands == null && !CreateView() ) return;
-		_hands.GameObject.WorldPosition = camera.WorldPosition;
-		_hands.GameObject.WorldRotation = camera.WorldRotation;
+		if ( !_rig.IsValid() && !CreateView( camera.GameObject ) ) return;
+		if ( _rig.Parent != camera.GameObject ) _rig.SetParent( camera.GameObject, false );
 		SetVisible( true );
 		if ( !_held )
 		{
 			_held = true;
 			Play( "idle", true );
 		}
+	}
 
-		var rotation = camera.WorldRotation * Rotation.From( new Angles( 11f, 14f, 8f ) );
-		var grip = camera.WorldPosition + camera.WorldRotation * new Vector3( 32f, -15f, -12f );
+	protected override void OnPreRender()
+	{
+		if ( !_rig.IsValid() || !_hands.Enabled ) return;
+		var grip = new Vector3( 32f, -15f, -12f );
 		if ( _hands.TryGetBoneTransformAnimation( _propBone, out var bone ) )
 		{
-			grip = bone.Position;
-			var stowed = new Transform( camera.WorldPosition - camera.WorldRotation.Forward * 200f, bone.Rotation, Vector3.One * 0.001f );
+			grip = _rig.WorldRotation.Inverse * (bone.Position - _rig.WorldPosition);
+			var stowed = new Transform( _rig.WorldPosition - _rig.WorldRotation.Forward * 200f, bone.Rotation, Vector3.One * 0.001f );
 			_hands.TrySetBoneTransform( _propBone, stowed );
 		}
-		_firstLeaf.WorldPosition = grip + rotation * new Vector3( 0.2f, -0.8f, -0.5f );
-		_firstLeaf.WorldRotation = rotation;
-		_secondLeaf.WorldPosition = _firstLeaf.WorldPosition + rotation * new Vector3( 0f, LeafWidth, 0f );
-		_secondLeaf.WorldRotation = rotation;
+		_firstLeaf.LocalPosition = grip + _paperRotation * new Vector3( 0.2f, -0.8f, -0.5f );
+		_firstLeaf.LocalRotation = _paperRotation;
+		_secondLeaf.LocalPosition = _firstLeaf.LocalPosition + _paperRotation * new Vector3( 0f, LeafWidth, 0f );
+		_secondLeaf.LocalRotation = _paperRotation;
 	}
 
 	void SetVisible( bool enabled )
 	{
-		if ( _hands == null || _hands.Enabled == enabled ) return;
+		if ( !_rig.IsValid() || _hands.Enabled == enabled ) return;
 		_hands.Enabled = enabled;
 		_firstLeaf.Enabled = enabled;
 		_secondLeaf.Enabled = enabled;
@@ -81,7 +85,7 @@ public class BuildingPlanView : Component
 		sequence.Time = 0f;
 	}
 
-	bool CreateView()
+	bool CreateView( GameObject camera )
 	{
 		var hammer = ItemVariants.Find( "buildingtools_hammer" );
 		if ( hammer == null ) return false;
@@ -99,7 +103,10 @@ public class BuildingPlanView : Component
 		var paper = Material.Load( "materials/default/white.vmat" ).CreateCopy( "building_plan_paper" );
 		paper.Set( "g_tColor", texture );
 
-		var arms = CreatePart( "Building Plan Hands" );
+		_rig = CreatePart( camera, "Building Plan Rig" );
+		_rig.Tags.Add( "building-plan-rig-local" );
+		_held = false;
+		var arms = CreatePart( _rig, "Building Plan Hands" );
 		_hands = arms.Components.Create<SkinnedModelRenderer>();
 		_hands.UseAnimGraph = false;
 		_hands.Model = model;
@@ -109,11 +116,11 @@ public class BuildingPlanView : Component
 		return true;
 	}
 
-	GameObject CreatePart( string name )
+	GameObject CreatePart( GameObject parent, string name )
 	{
 		var part = Scene.CreateObject();
 		part.Name = name;
-		part.SetParent( GameObject, false );
+		part.SetParent( parent, false );
 		part.NetworkMode = NetworkMode.Never;
 		part.Flags = GameObjectFlags.NotSaved;
 		return part;
@@ -146,10 +153,15 @@ public class BuildingPlanView : Component
 		mesh.CreateVertexBuffer( vertices.Count, Vertex.Layout, vertices );
 		mesh.CreateIndexBuffer( indices.Count, indices );
 
-		var part = CreatePart( name );
+		var part = CreatePart( _rig, name );
 		var renderer = part.Components.Create<ModelRenderer>();
 		renderer.Model = Model.Builder.AddMesh( mesh ).Create();
 		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 		return part;
+	}
+
+	protected override void OnDestroy()
+	{
+		if ( _rig.IsValid() ) _rig.Destroy();
 	}
 }

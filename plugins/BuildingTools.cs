@@ -17,6 +17,7 @@ public class BuildingHammerMenu
 	public Vector3 Point { get; set; }
 	public int Gesture { get; set; }
 	public long RemovalDeadline { get; set; }
+	public bool CanRepair { get; set; }
 }
 
 public class BuildingTools : RustPlugin
@@ -174,6 +175,7 @@ public class BuildingTools : RustPlugin
 		if ( string.IsNullOrEmpty( token ) && session != null && session.Gesture > 0 ) return;
 		CloseHammer( player );
 		if ( session != null && !InHammerReach( player, session ) ) return;
+		if ( action == "repair" && session != null && !session.CanRepair ) return;
 		var target = session == null ? Aim( player, HammerReach )?.Target : session.Target;
 		if ( target == null || !target.IsValid() ) return;
 		if ( CallPlugin( "TriangleBuilding", "hammer-" + action, player.SteamId, payment, target.Id.ToString() ) == "1" ) return;
@@ -187,7 +189,7 @@ public class BuildingTools : RustPlugin
 			SaveWorldSoon();
 		}
 		else if ( action == "upgrade" || action == "upgrade-metal" ) UpgradeNative( player, native, payment );
-		else if ( action == "repair" ) RepairNative( player, native, session != null );
+		else if ( action == "repair" ) RepairNative( player, native );
 	}
 
 	StructurePiece OwnedNative( RustPlayer player, GameObject target )
@@ -254,16 +256,16 @@ public class BuildingTools : RustPlugin
 		if ( native == null )
 			long.TryParse( CallPlugin( "TriangleBuilding", "hammer-removal-deadline", player.SteamId, "auto", targetId ), out removalDeadline );
 		else if ( native.PlacedBy == player.SteamId ) removalDeadline = RemovalDeadline( native.PlacedAt );
-		_hammerMenus[player.SteamId] = new BuildingHammerMenu
-		{
-			Target = aim.Target, Point = aim.Point, Gesture = gesture, RemovalDeadline = removalDeadline
-		};
-
 		var gradeLabel = T( player, fields[0] );
 		var menu = new PluginMenu { Title = T( player, "Hammer" ), Icon = "handyman", Text = $"{gradeLabel} · {fields[1]}" };
 		var wheel = new PluginHudBlock { Css = "display: none", Text = $"hammer|{++_hammerRevision}|{gradeLabel}|{fields[1]}|{gesture}", Rows = new List<string>() };
 		string repairItem = fields[0] == "Twig" ? "Wood" : fields[0] == "Metal" ? "Low Quality Metal" : "Wood Planks";
 		string repair = native == null ? CallPlugin( "TriangleBuilding", "hammer-repair-quote", player.SteamId, "auto", targetId ) : NativeRepairQuote( native, player );
+		_hammerMenus[player.SteamId] = new BuildingHammerMenu
+		{
+			Target = aim.Target, Point = aim.Point, Gesture = gesture, RemovalDeadline = removalDeadline,
+			CanRepair = repair?.EndsWith( "|1" ) == true
+		};
 		AddHammerOption( menu, wheel, T( player, "Repair" ), "repair", repair ?? T( player, "Full health" ) + "|0", repairItem );
 
 		var nativeUpgrade = NativeUpgrade( native );
@@ -323,19 +325,22 @@ public class BuildingTools : RustPlugin
 		string material = NativeRepairMaterial( native );
 		int fullCost = NativeRepairAmount( native, material );
 		if ( fullCost < 1 ) return T( player, "Repair unavailable" ) + "|0";
-		int cost = BuildingRules.RepairUnits( native.Definition.MaxHealth, native.Health, fullCost, int.MaxValue, int.MaxValue );
+		int cost = NativeRepairCost( native, fullCost );
+		if ( cost < 1 ) return T( player, "Repair unavailable" ) + "|0";
 		return $"{cost} {T( player, material )}|{(CountItem( player, material ) >= cost ? 1 : 0)}";
 	}
 
-	void RepairNative( RustPlayer player, StructurePiece native, bool fromMenu )
+	int NativeRepairCost( StructurePiece native, int fullCost ) =>
+		BuildingRules.RepairUnits( native.Definition.MaxHealth, native.Health, fullCost, int.MaxValue, int.MaxValue );
+
+	void RepairNative( RustPlayer player, StructurePiece native )
 	{
 		if ( !native.NeedsRepair || SecondsSinceDamage( native ) < 5 ) return;
 		string material = NativeRepairMaterial( native );
 		int fullCost = NativeRepairAmount( native, material );
 		if ( fullCost < 1 ) return;
-		int available = CountItem( player, material );
-		int cost = BuildingRules.RepairUnits( native.Definition.MaxHealth, native.Health, fullCost, fromMenu ? int.MaxValue : 1, int.MaxValue );
-		if ( cost < 1 || available < cost || !TakeItem( player, material, cost ) ) return;
+		int cost = NativeRepairCost( native, fullCost );
+		if ( cost < 1 || CountItem( player, material ) < cost || !TakeItem( player, material, cost ) ) return;
 		float healed = BuildingRules.RepairHeal( native.Definition.MaxHealth, native.Health, fullCost, cost );
 		native.Health = Math.Min( native.Definition.MaxHealth, native.Health + healed );
 		SaveWorldSoon();

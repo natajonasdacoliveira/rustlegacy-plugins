@@ -1,6 +1,7 @@
 // NoPillars. Tested with Rust Legacy on s&box, assembly 0.0.101.0.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RustLegacy;
 using Sandbox;
 
@@ -8,6 +9,7 @@ public class NoPillarsPiece
 {
 	public string Item { get; set; }
 	public string Owner { get; set; }
+	public string MasterOwner { get; set; }
 	public Vector3 MasterPosition { get; set; }
 	public Vector3 Position { get; set; }
 	public float Yaw { get; set; }
@@ -16,6 +18,7 @@ public class NoPillarsPiece
 	public int Y { get; set; }
 	public float Health { get; set; }
 	public Vector3? DoorPosition { get; set; }
+	public string DoorOwner { get; set; }
 	public long DoorPlacedAt { get; set; }
 }
 
@@ -127,11 +130,11 @@ public class NoPillars : RustPlugin
 		var placer = player.Components.Get<BuildingPlacer>();
 		if ( placer == null ) return null;
 		var native = placer.Compute( item );
-		if ( native.Valid || native.Master == null || native.Master.OwnerSteamId != player.SteamId
+		if ( native.Valid || native.Master == null || !MayUseBuilding( player, native.Master.OwnerSteamId )
 			|| (native.Reason != "A wall goes between two pillars" && native.Reason != "A ceiling needs 4 pillars") ) return null;
 		var piece = new NoPillarsPiece
 		{
-			Item = item.Title, Owner = player.SteamId, MasterPosition = native.Master.WorldPosition,
+			Item = item.Title, Owner = player.SteamId, MasterOwner = native.Master.OwnerSteamId, MasterPosition = native.Master.WorldPosition,
 			Position = native.Position, Yaw = native.Rotation.Yaw(), Health = item.MaxHealth,
 			X = native.X, Level = native.Level, Y = native.Y
 		};
@@ -141,7 +144,16 @@ public class NoPillars : RustPlugin
 		return piece;
 	}
 
-	bool IsOnMaster( NoPillarsPiece piece, StructureMaster master ) => piece.Owner == master.OwnerSteamId
+	bool MayUseBuilding( RustPlayer player, string owner )
+	{
+		if ( string.IsNullOrEmpty( owner ) ) return false;
+		if ( owner == player.SteamId ) return true;
+		if ( !ServerConfig.TeamsOn ) return false;
+		var access = CallPlugin( "BuildingTools", "building-access", player.SteamId, owner );
+		return access == null ? TeamOf( owner ).Contains( player.SteamId ) : access == "1";
+	}
+
+	bool IsOnMaster( NoPillarsPiece piece, StructureMaster master ) => (piece.MasterOwner ?? piece.Owner) == master.OwnerSteamId
 		&& (piece.MasterPosition - master.WorldPosition).LengthSquared < 1f;
 
 	bool Supported( StructureMaster master, NoPillarsPiece piece )
@@ -218,7 +230,7 @@ public class NoPillars : RustPlugin
 	{
 		if ( !frame.DoorPosition.HasValue ) return null;
 		foreach ( var door in scene.GetAllComponents<DeployableObject>() )
-			if ( door.Type == DeployableType.Door && door.OwnerSteamId == frame.Owner && door.PlacedAt == frame.DoorPlacedAt
+			if ( door.Type == DeployableType.Door && door.OwnerSteamId == (frame.DoorOwner ?? frame.Owner) && door.PlacedAt == frame.DoorPlacedAt
 				&& (door.WorldPosition - frame.DoorPosition.Value).LengthSquared < 1f ) return door;
 		return null;
 	}
@@ -232,7 +244,7 @@ public class NoPillars : RustPlugin
 		foreach ( var pair in _placed )
 		{
 			var frame = pair.Key;
-			if ( (frame.Position - eye).LengthSquared > 240f * 240f || frame.Owner != player.SteamId
+			if ( (frame.Position - eye).LengthSquared > 240f * 240f || !MayUseBuilding( player, frame.Owner )
 				|| ItemDatabase.Find( frame.Item )?.StructureType != StructureType.Doorway || Rooms.Apart( player.GameObject, pair.Value ) ) continue;
 			var rotation = Rotation.FromYaw( frame.Yaw );
 			var normal = rotation * Vector3.Left;
@@ -266,13 +278,16 @@ public class NoPillars : RustPlugin
 		if ( door == null || !door.IsValid() ) return;
 		if ( !player.Inventory.TakeFromSlot( selection.Slot, 1 ) ) { door.GameObject.Destroy(); return; }
 		var oldPosition = frame.DoorPosition;
+		var oldOwner = frame.DoorOwner;
 		var oldTime = frame.DoorPlacedAt;
 		door.PlacedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 		frame.DoorPosition = position;
+		frame.DoorOwner = door.OwnerSteamId;
 		frame.DoorPlacedAt = door.PlacedAt;
 		if ( !SaveDataFile( _worldFile, _pieces ) )
 		{
 			frame.DoorPosition = oldPosition;
+			frame.DoorOwner = oldOwner;
 			frame.DoorPlacedAt = oldTime;
 			door.GameObject.Destroy();
 			Give( player, item.Title, 1 );

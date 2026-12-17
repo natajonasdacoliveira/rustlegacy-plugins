@@ -56,10 +56,10 @@ public class DropItemKey : Component
 			return;
 		}
 		HideControls();
-		if ( player.IsDead || Game.IsPaused ) return;
+		if ( player.IsDead || player.Watching || Game.IsPaused ) return;
 
 		if ( _inventory == null || !_inventory.IsValid() ) _inventory = Scene.GetAllComponents<InventoryScreen>().FirstOrDefault();
-		bool inInventory = _inventory?.Open == true && _inventory.Panel != null && player.OnlyInventoryOpen && Mouse.Visible;
+		bool inInventory = _inventory?.Open == true && _inventory.Panel != null && Mouse.Visible;
 
 		if ( _key == Disabled ) return;
 		bool native = _key.StartsWith( PluginKey, StringComparison.Ordinal );
@@ -76,7 +76,17 @@ public class DropItemKey : Component
 		var inventory = player.Inventory;
 		if ( inventory == null ) return;
 		int slot;
-		if ( inInventory ) slot = HoveredSlot();
+		if ( inInventory )
+		{
+			var hovered = HoveredCell();
+			if ( hovered == null || hovered.Stack.IsEmpty ) return;
+			if ( hovered.Ref.Box == InventoryScreen.Box.Loot )
+			{
+				player.Components.Get<PlayerLooting>()?.RequestItemAction( hovered.Ref.Slot, "drop" );
+				return;
+			}
+			slot = hovered.Ref.Slot;
+		}
 		else
 		{
 			if ( player.UiOpen || Mouse.Visible || !string.IsNullOrEmpty( player.PlacingTool )
@@ -89,14 +99,13 @@ public class DropItemKey : Component
 		inventory.RequestDrop( slot, stack.Amount );
 	}
 
-	int HoveredSlot()
+	RposCell HoveredCell()
 	{
 		var children = _inventory.Panel.Descendants;
-		if ( children.OfType<TextEntry>().Any( entry => entry.HasFocus ) ) return -1;
+		if ( children.OfType<TextEntry>().Any( entry => entry.HasFocus ) ) return null;
 		var cells = children.OfType<RposCell>();
-		if ( cells.Any( cell => cell.Dragging ) ) return -1;
-		var hovered = cells.FirstOrDefault( cell => cell.Owner == _inventory && cell.IsVisible && cell.Box.Rect.IsInside( Mouse.Position ) );
-		return hovered?.Ref.Box == InventoryScreen.Box.Inv ? hovered.Ref.Slot : -1;
+		if ( cells.Any( cell => cell.Dragging ) ) return null;
+		return cells.FirstOrDefault( cell => cell.Owner == _inventory && cell.IsVisible && cell.Box.Rect.IsInside( Mouse.Position ) );
 	}
 
 	void UpdateSettings()

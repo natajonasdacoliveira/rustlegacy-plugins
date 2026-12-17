@@ -14,6 +14,7 @@ public class BuildingToolsConfig
 	public int MetalRecipePercent { get; set; } = 100;
 	public int PlacementEditSeconds { get; set; } = 300;
 	public bool BlockStructureCrafting { get; set; } = true;
+	public bool HideInteractionRepair { get; set; } = true;
 }
 
 public class BuildingPlanOption
@@ -46,8 +47,11 @@ public class BuildingTools : RustPlugin
 	const string Plan = "Building Plan";
 	const string Hammer = "Building Hammer";
 	const float HammerReach = 5f;
+	const float HammerSwingSeconds = 0.75f;
+	const float HammerImpactSeconds = 0.2f;
 	const float UnitsPerMeter = 39.3701f;
 	readonly Dictionary<string, BuildingHammerMenu> _hammerMenus = new Dictionary<string, BuildingHammerMenu>();
+	readonly Dictionary<string, RealTimeUntil> _hammerSwings = new Dictionary<string, RealTimeUntil>();
 	BuildingToolsConfig _config;
 	int _hammerRevision;
 	int _planRevision;
@@ -109,7 +113,7 @@ public class BuildingTools : RustPlugin
 		} );
 		DefineItem( new PluginItem
 		{
-			Id = HammerId, Base = "Paper", Title = Hammer, Description = "Hold right mouse to repair, upgrade, or remove recently placed pieces.",
+			Id = HammerId, Base = "Paper", Title = Hammer, Description = "Strike to repair. Hold right mouse to upgrade or edit a piece.",
 			Tint = "#e5cba4",
 			Icon = "https://cdn.sbox.game/org/rust/w_hammer/thumb/af935a60b7301211c4138294dcbd4df925b8e5d99f8d43514c6f0387db420869-rgba.png",
 			ViewModel = "rust.v_hammer", WorldModel = "rust.w_hammer",
@@ -131,10 +135,15 @@ public class BuildingTools : RustPlugin
 			RemoveHud( player, "plan" );
 			RemoveHud( player, "bind" );
 			RemoveHud( player, "crafting" );
+			RemoveHud( player, "hide-interaction-repair" );
 		}
 	}
 
-	public override void OnPlayerDisconnected( RustPlayer player ) => _hammerMenus.Remove( player.SteamId );
+	public override void OnPlayerDisconnected( RustPlayer player )
+	{
+		_hammerMenus.Remove( player.SteamId );
+		_hammerSwings.Remove( player.SteamId );
+	}
 
 	void CheckHammerMenus()
 	{
@@ -212,6 +221,11 @@ public class BuildingTools : RustPlugin
 			return;
 		}
 		if ( !Holds( player, HammerId ) ) return;
+		if ( action == "hit" )
+		{
+			if ( !_hammerMenus.ContainsKey( player.SteamId ) ) StartHammerSwing( player, null );
+			return;
+		}
 		if ( string.IsNullOrEmpty( action ) || action == "menu" )
 		{
 			if ( !int.TryParse( cmd.Arg( 1 ), out var gesture ) ) gesture = 0;
@@ -230,16 +244,17 @@ public class BuildingTools : RustPlugin
 		CloseHammer( player );
 		if ( session != null && !InHammerReach( player, session ) ) return;
 		if ( action == "repair" && session != null && !session.CanRepair ) return;
+		if ( action == "repair" )
+		{
+			StartHammerSwing( player, session );
+			return;
+		}
 		var target = session == null ? Aim( player, HammerReach )?.Target : session.Target;
 		if ( target == null || !target.IsValid() ) return;
 		if ( CallPlugin( "TriangleBuilding", "hammer-" + action, player.SteamId, payment, target.Id.ToString() ) == "1" ) return;
 
 		var native = OwnedNative( player, target );
-		if ( native == null )
-		{
-			if ( action == "repair" ) RepairObject( player, target );
-			return;
-		}
+		if ( native == null ) return;
 		if ( action == "remove" )
 		{
 			if ( native.PlacedBy != player.SteamId || RemovalDeadline( native.PlacedAt ) == 0 ) return;
@@ -248,7 +263,37 @@ public class BuildingTools : RustPlugin
 			SaveWorldSoon();
 		}
 		else if ( action == "upgrade" || action == "upgrade-metal" ) UpgradeNative( player, native, payment );
-		else if ( action == "repair" ) RepairNative( player, native );
+	}
+
+	void StartHammerSwing( RustPlayer player, BuildingHammerMenu menu )
+	{
+		if ( _hammerSwings.TryGetValue( player.SteamId, out var ready ) && !ready ) return;
+		_hammerSwings[player.SteamId] = HammerSwingSeconds;
+		After( HammerImpactSeconds, () => HammerImpact( player, menu ) );
+	}
+
+	void HammerImpact( RustPlayer player, BuildingHammerMenu menu )
+	{
+		if ( !player.IsValid() || !Holds( player, HammerId ) ) return;
+		if ( menu != null )
+		{
+			if ( !InHammerReach( player, menu ) ) return;
+			PlaySound( "plugin_hammer", menu.Point, 12f );
+			RepairTarget( player, menu.Target );
+			return;
+		}
+		var struck = Aim( player, HammerReach );
+		if ( struck?.Target == null || !struck.Target.IsValid() ) return;
+		PlaySound( "plugin_hammer", struck.Point, 12f );
+		RepairTarget( player, struck.Target );
+	}
+
+	void RepairTarget( RustPlayer player, GameObject target )
+	{
+		if ( CallPlugin( "TriangleBuilding", "hammer-repair", player.SteamId, "auto", target.Id.ToString() ) == "1" ) return;
+		var native = OwnedNative( player, target );
+		if ( native != null ) RepairNative( player, native );
+		else RepairObject( player, target );
 	}
 
 	StructurePiece OwnedNative( RustPlayer player, GameObject target )
@@ -271,7 +316,6 @@ public class BuildingTools : RustPlugin
 		if ( metal == null || native.Master == null ) return;
 		var master = native.Master;
 		var placedBy = native.PlacedBy;
-		var placedAt = native.PlacedAt;
 		string ledger = UpgradePayment( player, metal.Title, payment, "upgrade-pay" );
 		if ( string.IsNullOrEmpty( ledger ) ) return;
 
@@ -280,7 +324,7 @@ public class BuildingTools : RustPlugin
 		if ( built )
 		{
 			replacement.PlacedBy = placedBy;
-			replacement.PlacedAt = placedAt;
+			replacement.PlacedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 			master.Net.Remove( native.GameObject.Id );
 			native.GameObject.Destroy();
 			master.InvalidateIndex();
@@ -409,7 +453,7 @@ public class BuildingTools : RustPlugin
 		float healed = BuildingRules.RepairHeal( native.Definition.MaxHealth, native.Health, fullCost, cost );
 		native.Health = Math.Min( native.Definition.MaxHealth, native.Health + healed );
 		SaveWorldSoon();
-		PlaySound( native.Definition.StructureMaterial == StructureMaterial.Metal ? "plugin_metal_hit" : "plugin_wood_hit", native.WorldPosition, 12f );
+		PlayRepairSound( native.Definition.StructureMaterial == StructureMaterial.Metal, native.WorldPosition );
 		Notify( player, new PluginNotice { Style = "gain", Icon = material, Text = $"−{cost} {T( player, material )}", Seconds = 2.5f } );
 	}
 
@@ -461,8 +505,11 @@ public class BuildingTools : RustPlugin
 		repairable.Repair( player.Inventory, units );
 		if ( repairable.HealthFraction <= previous ) return;
 		SaveWorldSoon();
-		PlaySound( material.Title.Contains( "Metal", StringComparison.OrdinalIgnoreCase ) ? "plugin_metal_hit" : "plugin_wood_hit", target.WorldPosition, 12f );
+		PlayRepairSound( material.Title.Contains( "Metal", StringComparison.OrdinalIgnoreCase ), target.WorldPosition );
 	}
+
+	void PlayRepairSound( bool metal, Vector3 position ) =>
+		After( 0.12f, () => PlaySound( metal ? "plugin_metal_hit" : "plugin_wood_hit", position, 12f ) );
 
 	public override void OnBuildingDestroyed( GameObject target, RustPlayer attacker, RustLegacy.DamageInfo info )
 	{
@@ -485,6 +532,7 @@ public class BuildingTools : RustPlugin
 	public override void OnPlayerConnected( RustPlayer player )
 	{
 		if ( _config.BlockStructureCrafting ) SetHud( player, "crafting", new PluginHudBlock { Text = "1", Css = "display: none" } );
+		if ( _config.HideInteractionRepair ) SetHud( player, "hide-interaction-repair", new PluginHudBlock { Text = "1", Css = "display: none" } );
 		int slot = Math.Clamp( _config.BindSlot, 0, 4 );
 		if ( _config.UseRadialAddon ) SetHud( player, "bind", new PluginHudBlock { Text = slot.ToString(), Css = "display: none" } );
 		else SetButton( player, "buildingplan", T( player, "Construction" ), "/buildingplan list", slot );

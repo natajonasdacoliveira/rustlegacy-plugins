@@ -120,7 +120,14 @@ public class TwigBuildingView : Component
 		if ( model == null || model.IsError ) return;
 		var image = model.RenderThumbnail( new Resource.ThumbnailOptions { Width = 160, Height = 160 } );
 		if ( image == null ) return;
-		_thumbnails[index < 8 ? index + 1 : index + 9] = image.ToTexture( true );
+		// Procedural thumbnail rendering can return a fully transparent bitmap.
+		// Leave those entries empty so the wheel uses the piece's stock icon.
+		foreach ( var pixel in image.GetPixels32() )
+		{
+			if ( pixel.a < 32 ) continue;
+			_thumbnails[index < 8 ? index + 1 : index + 9] = image.ToTexture( true );
+			break;
+		}
 		image.Dispose();
 	}
 

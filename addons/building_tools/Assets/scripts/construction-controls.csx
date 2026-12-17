@@ -35,16 +35,19 @@ public class ConstructionControls : Component
 	const string BlockKey = "BuildingTools.plan\t";
 	const string BindKey = "BuildingTools.bind\t";
 	const string CraftingKey = "BuildingTools.crafting\t";
-	const float HoldSeconds = 0.14f;
 	const string HammerKey = "BuildingTools.hammer\t";
 	const string IconDirectory = "legacy_construction/";
 	const string PlacementCursor = "models/triangular_building/cursor.vmdl";
+	// Rust Legacy discards plugin commands less than 150 ms after the previous command.
+	const double CommandInterval = 0.16d;
+	const double HammerSwingSeconds = 0.75d;
 	int Radius => _hammer ? 170 : 246;
 	int RingRadius => Radius - 5;
 	int InnerRadius => _hammer ? 59 : 74;
 	int IconSize => _hammer ? 47 : 63;
 	int IconRadius => (InnerRadius + RingRadius) / 2;
 	readonly List<ConstructionOption> _options = new List<ConstructionOption>();
+	readonly Queue<string> _commands = new Queue<string>();
 	readonly Dictionary<Panel, DisplayMode?> _hiddenCraftPanels = new Dictionary<Panel, DisplayMode?>();
 	readonly Game.Overlay _gameOverlay = new Game.Overlay();
 	object _actionWheelGeometry;
@@ -69,16 +72,16 @@ public class ConstructionControls : Component
 	bool _holdAvailable;
 	string _gestureAction;
 	string _gestureItem;
-	double _gestureStarted;
 	int _gestureSequence;
 	int _wheelGesture;
 	int _centeredGesture;
-	bool _gestureRequested;
 	bool _centerCursor;
 	bool _rightHandled;
 	bool _bindHandled;
 	bool _hideBuildingRecipes;
 	double _nextCraftCheck;
+	double _nextCommandAt;
+	double _nextHammerSwingAt;
 
 	protected override void OnStart()
 	{
@@ -96,6 +99,7 @@ public class ConstructionControls : Component
 			_lastPayload = null;
 			return;
 		}
+		SendNext( player );
 		bool placing = player.PlacingTool?.Contains( PlacementCursor ) == true;
 		UpdatePlacementFocus( placing );
 		bool escapeHandled = _escapeFrames > 0;
@@ -139,11 +143,6 @@ public class ConstructionControls : Component
 				else CancelGesture();
 				return;
 			}
-			if ( !_gestureRequested && RealTime.NowDouble - _gestureStarted >= HoldSeconds )
-			{
-				_gestureRequested = true;
-				Send( _gestureItem == "Building Hammer" ? $"/buildinghammer menu {_gestureSequence}" : $"/buildingplanhold {_gestureSequence}" );
-			}
 		}
 		else if ( _overlay == null && !paused && !Mouse.Visible )
 		{
@@ -160,7 +159,9 @@ public class ConstructionControls : Component
 				BeginGesture( _buildBind, held );
 			}
 			else if ( hammer && !placing && Input.Pressed( "Attack1" ) )
-				Send( "/buildinghammer repair" );
+			{
+				if ( SwingHammer( player ) ) Send( "/buildinghammer hit" );
+			}
 		}
 
 		if ( _overlay == null ) return;
@@ -183,6 +184,15 @@ public class ConstructionControls : Component
 		}
 		int hovered = HoverIndex();
 		SetHighlight( hovered >= 0 ? hovered : _rememberedIndex );
+	}
+
+	bool SwingHammer( RustPlayer player )
+	{
+		double now = RealTime.NowDouble;
+		if ( now < _nextHammerSwingAt ) return false;
+		_nextHammerSwingAt = now + HammerSwingSeconds;
+		player.Components.Get<PlayerTools>()?.PreviewSequence( "attack1", 0f );
+		return true;
 	}
 
 	void ReadHud( RustPlayer player )
@@ -292,9 +302,8 @@ public class ConstructionControls : Component
 	{
 		_gestureAction = action;
 		_gestureItem = item;
-		_gestureStarted = RealTime.NowDouble;
 		_gestureSequence++;
-		_gestureRequested = false;
+		Send( item == "Building Hammer" ? $"/buildinghammer menu {_gestureSequence}" : $"/buildingplanhold {_gestureSequence}" );
 	}
 
 	void CancelGesture()
@@ -304,7 +313,7 @@ public class ConstructionControls : Component
 			Close();
 			return;
 		}
-		if ( _gestureRequested )
+		if ( _gestureAction != null )
 			Send( _gestureItem == "Building Hammer" ? $"/buildinghammer close {_gestureSequence}" : "/buildingplanclose" );
 		ClearGesture();
 	}
@@ -313,7 +322,6 @@ public class ConstructionControls : Component
 	{
 		_gestureAction = null;
 		_gestureItem = null;
-		_gestureRequested = false;
 	}
 
 	void Show( string payload )
@@ -327,7 +335,7 @@ public class ConstructionControls : Component
 		int gestureIndex = hammer ? 4 : 5;
 		int gesture = 0;
 		if ( header.Length > gestureIndex ) int.TryParse( header[gestureIndex], out gesture );
-		if ( gesture > 0 && (_gestureAction == null || !_gestureRequested || gesture != _gestureSequence
+		if ( gesture > 0 && (_gestureAction == null || gesture != _gestureSequence
 			|| hammer != (_gestureItem == "Building Hammer")) )
 		{
 			if ( hammer ) Send( $"/buildinghammer close {gesture}" );
@@ -531,9 +539,10 @@ public class ConstructionControls : Component
 		Hide();
 		if ( _placementFocus != null ) _placementFocus.Focus();
 		if ( !_hammer ) Send( $"/buildingplanpick {option.Number}" );
-		else if ( gesture == 0 ) Send( $"/buildinghammer {option.Mode}" );
 		else
 		{
+			if ( option.Mode == "repair" ) SwingHammer( RustPlayer.Local );
+			if ( gesture == 0 ) { Send( $"/buildinghammer {option.Mode}" ); return; }
 			string action = option.Mode.Contains( ' ' ) ? option.Mode : option.Mode + " auto";
 			Send( $"/buildinghammer {action} {gesture}" );
 		}
@@ -608,6 +617,7 @@ public class ConstructionControls : Component
 		_escapeFrames = 0;
 		_rightHandled = false;
 		_bindHandled = false;
+		_commands.Clear();
 		ClearGesture();
 		Hide();
 		ClearPlacementFocus();
@@ -617,7 +627,17 @@ public class ConstructionControls : Component
 	void Send( string command )
 	{
 		var player = RustPlayer.Local;
-		if ( player != null ) player.RequestPluginCommand( command );
+		if ( player == null ) return;
+		_commands.Enqueue( command );
+		SendNext( player );
+	}
+
+	void SendNext( RustPlayer player )
+	{
+		double now = RealTime.NowDouble;
+		if ( _commands.Count == 0 || now < _nextCommandAt ) return;
+		_nextCommandAt = now + CommandInterval;
+		player.RequestPluginCommand( _commands.Dequeue() );
 	}
 
 	void Hide()

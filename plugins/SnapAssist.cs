@@ -10,6 +10,7 @@ public class SnapAssistConfig
 	public float FoundationGroundMarginMeters { get; set; } = 0.6f;
 	public float AlternateEdgeRangeMeters { get; set; } = 0.45f;
 	public float MinimumFreePlacementGapMeters { get; set; } = 0.25f;
+	public float PreferFreeSnapRangeMeters { get; set; } = 0.55f;
 	public bool DefaultSnapEnabled { get; set; } = true;
 	public int ToggleBindSlot { get; set; } = 3;
 }
@@ -22,6 +23,7 @@ public class SnapAssist : RustPlugin
 		public int Slot;
 		public string Tool;
 		public GameObject Preview;
+		public bool PreviewValid;
 		public bool PlacedThisPress;
 		public RealTimeUntil NextPlacement;
 	}
@@ -39,8 +41,8 @@ public class SnapAssist : RustPlugin
 		AddTranslations( "pt", new Dictionary<string, string>
 		{
 			[Description] = "Alterna o encaixe de fundações e procura bordas livres próximas.",
-			["Foundation snap on"] = "Encaixe de fundações ligado",
-			["Foundation snap off"] = "Encaixe de fundações desligado",
+			["Prefer foundation snap"] = "Priorizar encaixe de fundações",
+			["Prefer free placement"] = "Priorizar colocação livre",
 			["Could not save your foundation snap setting."] = "Não foi possível salvar seu ajuste de encaixe."
 		} );
 		AddCommand( "snap", Toggle, Description, false, "[on|off]" );
@@ -70,18 +72,20 @@ public class SnapAssist : RustPlugin
 	}
 
 	bool Enabled( string steamId ) => _preferences.TryGetValue( steamId, out var enabled ) ? enabled : _config.DefaultSnapEnabled;
-	string Status( RustPlayer player ) => Enabled( player.SteamId ) ? T( player, "Foundation snap on" ) : T( player, "Foundation snap off" );
+	string Status( RustPlayer player ) => T( player, Enabled( player.SteamId ) ? "Prefer foundation snap" : "Prefer free placement" );
 	float CaptureRange() => Math.Clamp( _config.CaptureRangeMeters, 0.25f, 3f ) * 39.3701f;
 	float GroundMargin() => Math.Clamp( _config.FoundationGroundMarginMeters, 0f, 1.5f ) * 39.3701f;
+	float PreferFreeSnapRange() => Math.Clamp( _config.PreferFreeSnapRangeMeters, 0.1f, 1.5f ) * 39.3701f;
 
 	public override void OnPlayerDisconnected( RustPlayer player ) => EndHeldFoundation( player );
 
 	void RefreshHeldFoundations()
 	{
+		bool triangleBuilding = CallPlugin( "TriangleBuilding", "available" ) == "1";
 		foreach ( var player in Players )
 		{
 			_held.TryGetValue( player.SteamId, out var held );
-			if ( !Enabled( player.SteamId ) || player.IsDead || player.Inventory == null || player.UiOpen || Playing( player ) != ""
+			if ( (triangleBuilding && !Enabled( player.SteamId )) || player.IsDead || player.Inventory == null || player.UiOpen || Playing( player ) != ""
 				|| (held == null ? !string.IsNullOrEmpty( player.PlacingTool ) : !StillHolding( player, held )) )
 			{
 				EndHeldFoundation( player );
@@ -91,7 +95,12 @@ public class SnapAssist : RustPlugin
 			if ( item?.StructureType != StructureType.Foundation || item.PlaceModel == null ) continue;
 			if ( held != null && PlacementStillPressed( player, held ) ) continue;
 			var placement = FindNativeSnap( player, item );
-			if ( !placement.Valid )
+			if ( placement.Valid && !PluginHost.CanBuild( player, item, placement.Position ) )
+			{
+				placement.Valid = false;
+				placement.Reason = "Cannot build here";
+			}
+			if ( !placement.Valid && string.IsNullOrEmpty( placement.Reason ) )
 			{
 				EndHeldFoundation( player );
 				continue;
@@ -120,14 +129,23 @@ public class SnapAssist : RustPlugin
 			var preview = SpawnProp( held.Item.PlaceModel.Name, placement.Position, placement.Rotation.Yaw(), false );
 			if ( !preview.IsValid() ) return;
 			SetPropFor( preview, player );
-			SetPropLook( preview, "#76ce906b" );
+			SetPropLook( preview, placement.Valid ? "#76ce906b" : "#ef5c556e" );
 			var renderer = preview.Components.Get<ModelRenderer>();
 			if ( renderer != null ) renderer.MaterialOverride = Material.Load( "materials/ghost/ghost_deployable.vmat" );
 			held.Preview = preview;
+			held.PreviewValid = placement.Valid;
 		}
-		else if ( (held.Preview.WorldPosition - placement.Position).LengthSquared > 1f
+		else
+		{
+			if ( held.PreviewValid != placement.Valid )
+			{
+				SetPropLook( held.Preview, placement.Valid ? "#76ce906b" : "#ef5c556e" );
+				held.PreviewValid = placement.Valid;
+			}
+			if ( (held.Preview.WorldPosition - placement.Position).LengthSquared > 1f
 			|| Math.Abs( held.Preview.WorldRotation.Yaw() - placement.Rotation.Yaw() ) > 1f )
-			MoveProp( held.Preview, placement.Position, placement.Rotation.Yaw(), 0f );
+				MoveProp( held.Preview, placement.Position, placement.Rotation.Yaw(), 0f );
+		}
 	}
 
 	bool PlacementStillPressed( RustPlayer player, HeldFoundation held )
@@ -155,13 +173,43 @@ public class SnapAssist : RustPlugin
 	BuildingPlacer.Placement FindNativeSnap( RustPlayer player, ItemDefinition item )
 	{
 		var aim = Aim( player, 8f );
-		if ( aim?.Kind != "world" || aim.Normal.z < 0.85f ) return default;
 		var placer = player.Components.Get<BuildingPlacer>();
-		if ( placer == null ) return default;
-		var native = placer.Compute( item );
-		if ( native.Valid && native.Master != null && MaySnapOn( player, native.Master ) ) return native;
+		if ( aim == null || placer == null ) return default;
 
 		const float halfEdge = 98.425f;
+		bool preferFree = !Enabled( player.SteamId );
+		var direct = aim.Target?.Components.GetInAncestorsOrSelf<StructurePiece>();
+		bool ground = aim.Kind == "world" && aim.Normal.z >= 0.85f && direct == null;
+		float assistRange = PreferFreeSnapRange();
+		if ( preferFree && ground )
+		{
+			var free = NativePlacement( placer, item, false );
+			if ( free.Valid && !free.Master.IsValid() ) return free;
+		}
+		if ( preferFree && direct?.Type == StructureType.Foundation && direct.Master.IsValid() && MaySnapOn( player, direct.Master ) )
+		{
+			var local = direct.Master.WorldToLocal( aim.Point ) - BuildGrid.ToLocal( direct.GridX, direct.Level, direct.GridY );
+			float nearestEdge = Math.Abs( halfEdge - Math.Max( Math.Abs( local.x ), Math.Abs( local.y ) ) );
+			if ( nearestEdge <= assistRange )
+			{
+				var edge = NativePlacement( placer, item, true );
+				if ( edge.Valid && edge.Master == direct.Master ) return edge;
+			}
+		}
+
+		var invalid = preferFree ? new BuildingPlacer.Placement
+		{
+			Reason = "Cannot build here",
+			Position = aim.Point + Vector3.Up * (12f - DeckHeight( item )),
+			Rotation = Rotation.FromYaw( player.Controller.EyeAngles.yaw )
+		} : default;
+		if ( !ground ) return invalid;
+		if ( !preferFree )
+		{
+			var native = placer.Compute( item );
+			if ( native.Valid && native.Master != null && MaySnapOn( player, native.Master ) ) return native;
+		}
+
 		float reach = halfEdge * 4f + GroundMargin();
 		var area = new Vector3( reach, reach, 55f );
 		var seen = new HashSet<StructurePiece>();
@@ -188,6 +236,7 @@ public class SnapAssist : RustPlugin
 				int y = anchor.GridY + dy;
 				var position = master.LocalToWorld( BuildGrid.ToLocal( x, anchor.Level, y ) );
 				float score = (position - aim.Point).WithZ( 0f ).LengthSquared;
+				if ( preferFree && score > assistRange * assistRange ) continue;
 				if ( outward > halfEdge * 3f || across > halfEdge ) score += halfEdge * halfEdge * 4f;
 				if ( score >= nearest || (position + Vector3.Up * DeckHeight( item ) - player.WorldPosition).LengthSquared > 290f * 290f
 					|| !string.IsNullOrEmpty( master.Validate( StructureType.Foundation, item.StructureMaterial, x, anchor.Level, y, null, 0 ) )
@@ -196,7 +245,15 @@ public class SnapAssist : RustPlugin
 				best = new BuildingPlacer.Placement { Valid = true, Master = master, Position = position, Rotation = master.WorldRotation, X = x, Y = y, Level = anchor.Level };
 			}
 		}
-		return best;
+		return best.Valid ? best : invalid;
+	}
+
+	BuildingPlacer.Placement NativePlacement( BuildingPlacer placer, ItemDefinition item, bool snap )
+	{
+		bool previous = placer.Snap;
+		placer.Snap = snap;
+		try { return placer.Compute( item ); }
+		finally { placer.Snap = previous; }
 	}
 
 	bool MaySnapOn( RustPlayer player, StructureMaster master )
@@ -235,12 +292,24 @@ public class SnapAssist : RustPlugin
 	public override void OnPlaced( RustPlayer player, Vector3 position, float yaw, float pitch, float roll )
 	{
 		if ( !_held.TryGetValue( player.SteamId, out var held ) || string.IsNullOrEmpty( held.Tool )
-			|| !StillHolding( player, held ) || !Enabled( player.SteamId ) || PlacementStillPressed( player, held ) ) return;
+			|| !StillHolding( player, held ) || PlacementStillPressed( player, held ) ) return;
 		var placement = FindNativeSnap( player, held.Item );
-		if ( !placement.Valid || !placement.Master.IsValid() || !PluginHost.CanBuild( player, held.Item, placement.Position ) ) return;
-		var built = placement.Master.Spawn( held.Item, placement.X, placement.Level, placement.Y, 0 );
-		if ( !built.IsValid() ) return;
-		if ( !player.Inventory.TakeFromSlot( held.Slot, 1 ) ) { built.Demolish(); return; }
+		if ( !placement.Valid || !PluginHost.CanBuild( player, held.Item, placement.Position ) ) return;
+		var master = placement.Master;
+		bool newGrid = !master.IsValid();
+		if ( newGrid )
+		{
+			master = StructureMaster.Create( player.Scene, placement.Position, placement.Rotation.Yaw() );
+			if ( !master.IsValid() ) return;
+			master.OwnerSteamId = player.SteamId;
+		}
+		var built = master.Spawn( held.Item, placement.X, placement.Level, placement.Y, 0 );
+		if ( !built.IsValid() || !player.Inventory.TakeFromSlot( held.Slot, 1 ) )
+		{
+			if ( newGrid ) master.GameObject.Destroy();
+			else if ( built.IsValid() ) built.Demolish();
+			return;
+		}
 		held.PlacedThisPress = true;
 		held.NextPlacement = 0.15f;
 		if ( held.Preview.IsValid() ) RemoveProp( held.Preview );
@@ -281,6 +350,7 @@ public class SnapAssist : RustPlugin
 			return (Math.Clamp( _config.MinimumFreePlacementGapMeters, 0f, 2f ) * 39.3701f).ToString();
 		if ( method == "foundation-capture-range" ) return CaptureRange().ToString();
 		if ( method == "foundation-ground-margin" ) return GroundMargin().ToString();
+		if ( method == "prefer-free-snap-range" ) return PreferFreeSnapRange().ToString();
 		if ( method == "equipped-foundations" ) return "1";
 		if ( method == "native-held-snap" && args.Length == 2 && Enabled( args[0] ) )
 		{

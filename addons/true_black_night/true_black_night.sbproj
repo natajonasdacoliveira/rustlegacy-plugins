@@ -1,0 +1,11 @@
+{
+  "Title": "True Black Night",
+  "Type": "addon",
+  "Org": "local",
+  "Ident": "true_black_night",
+  "Schema": 1,
+  "HasAssets": true,
+  "HasCode": false,
+  "Resources": "scripts/*.csx",
+  "Metadata": { "ParentPackage": "redfive.rustlegacy" }
+}

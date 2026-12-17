@@ -20,11 +20,13 @@ public class DropItemKey : Component
 {
 	const string DefaultKey = "Q";
 	const string Disabled = "OFF";
+	const string PluginKey = "PluginKey";
 	InventoryScreen _inventory;
-	Panel _inventoryRoot;
+	PauseMenu _pause;
 	Panel _controls;
 	Button _bind;
 	Button _disable;
+	readonly Dictionary<string, Button> _nativeKeys = new Dictionary<string, Button>();
 	string _file;
 	string _key;
 	bool _capturing;
@@ -34,7 +36,7 @@ public class DropItemKey : Component
 	protected override void OnUpdate()
 	{
 		var player = RustPlayer.Local;
-		if ( player == null || player.IsDead || PauseMenu.IsPaused || Game.IsPaused || Game.IsMainMenuVisible )
+		if ( player == null || Game.IsMainMenuVisible )
 		{
 			HideControls();
 			return;
@@ -48,14 +50,21 @@ public class DropItemKey : Component
 			_key = FileSystem.Data.FileExists( file ) ? FileSystem.Data.ReadAllText( file ).Trim() : DefaultKey;
 			if ( string.IsNullOrEmpty( _key ) ) _key = DefaultKey;
 		}
+		if ( PauseMenu.IsPaused )
+		{
+			UpdateSettings();
+			return;
+		}
+		HideControls();
+		if ( player.IsDead || Game.IsPaused ) return;
+
 		if ( _inventory == null || !_inventory.IsValid() ) _inventory = Scene.GetAllComponents<InventoryScreen>().FirstOrDefault();
 		bool inInventory = _inventory?.Open == true && _inventory.Panel != null && player.OnlyInventoryOpen && Mouse.Visible;
-		if ( inInventory ) EnsureControls( _inventory.Panel );
-		else HideControls();
 
 		if ( _key == Disabled ) return;
-		bool down = Input.Keyboard.Down( _key );
-		bool pressed = Input.Keyboard.Pressed( _key ) && !_keyWasDown;
+		bool native = _key.StartsWith( PluginKey, StringComparison.Ordinal );
+		bool down = native ? Input.Down( _key ) : Input.Keyboard.Down( _key );
+		bool pressed = (native ? Input.Pressed( _key ) : Input.Keyboard.Pressed( _key )) && !_keyWasDown;
 		_keyWasDown = down;
 		if ( _waitForRelease )
 		{
@@ -77,8 +86,7 @@ public class DropItemKey : Component
 		if ( slot < 0 || slot >= inventory.SlotCount ) return;
 		var stack = inventory.Get( slot );
 		if ( stack.IsEmpty ) return;
-		bool wholeStack = Input.Keyboard.Down( "CTRL" ) || Input.Keyboard.Down( "RCTRL" );
-		inventory.RequestDrop( slot, wholeStack ? stack.Amount : 1 );
+		inventory.RequestDrop( slot, stack.Amount );
 	}
 
 	int HoveredSlot()
@@ -91,29 +99,47 @@ public class DropItemKey : Component
 		return hovered?.Ref.Box == InventoryScreen.Box.Inv ? hovered.Ref.Slot : -1;
 	}
 
-	void EnsureControls( Panel root )
+	void UpdateSettings()
 	{
-		if ( _controls?.IsValid == true && _inventoryRoot == root ) return;
+		if ( _pause == null || !_pause.IsValid() ) _pause = Scene.GetAllComponents<PauseMenu>().FirstOrDefault();
+		var options = _pause?.Panel?.Descendants.FirstOrDefault( panel => panel.HasClass( "options" ) && panel.IsVisible );
+		var tab = options?.Children.FirstOrDefault( panel => panel.HasClass( "tabs" ) )?.Children.FirstOrDefault( panel => panel.HasClass( "on" ) );
+		bool inputTab = tab?.Children.OfType<IconPanel>().Any( icon => icon.Text == "mouse" ) == true;
+		var column = inputTab ? options.Children.FirstOrDefault( panel => panel.HasClass( "columns" ) )?.Children.FirstOrDefault() : null;
+		if ( _controls?.IsValid == true && _controls.Parent == column ) return;
 		HideControls();
-		var slot = root.Descendants.OfType<RposCell>().FirstOrDefault( cell => cell.Owner == _inventory && cell.Ref.Box == InventoryScreen.Box.Inv && cell.Ref.Slot == 0 );
-		if ( slot == null ) return;
-		var bar = slot.Parent.Children.FirstOrDefault( panel => panel.HasClass( "client-inventory-tools" ) );
-		if ( bar == null )
+		if ( column == null ) return;
+
+		_controls = column.AddChild<Panel>( "drop-item-key-settings" );
+		_controls.Style.Set( "flex-direction: column; gap: 10px;" );
+		var row = AddRow( Local( "Drop stack", "Largar pilha" ) );
+		_bind = AddButton( row, "drop-item-bind", BeginCapture );
+		_disable = AddButton( row, "drop-item-disable", () => SaveKey( Disabled ) );
+		var native = AddRow( Local( "Server plugin key", "Tecla de plugin do servidor" ) );
+		for ( int index = 1; index <= 4; index++ )
 		{
-			bar = slot.Parent.AddChild<Panel>( "client-inventory-tools" );
-			bar.Style.Set( "position: absolute; right: 19px; top: 12px; height: 28px; flex-direction: row; gap: 10px; pointer-events: none;" );
+			string action = PluginKey + index;
+			var button = AddButton( native, $"drop-item-plugin-key-{index}", () => SaveKey( action ) );
+			string key = Input.GetButtonOrigin( action, true );
+			button.Text = string.IsNullOrEmpty( key ) ? index.ToString() : $"{index} · {key}";
+			_nativeKeys.Add( action, button );
 		}
-		_inventoryRoot = root;
-		_controls = bar.AddChild<Panel>( "drop-item-key-settings" );
-		_controls.Style.Set( "flex-direction: row; flex-shrink: 0; align-items: center; gap: 2px; pointer-events: none;" );
-		_bind = AddButton( "drop-item-bind", BeginCapture );
-		_disable = AddButton( "drop-item-disable", () => SaveKey( Disabled ) );
 		UpdateButtons();
 	}
 
-	Button AddButton( string name, Action click )
+	Panel AddRow( string title )
 	{
-		var button = _controls.AddChild<Button>( name );
+		var row = _controls.AddChild<Panel>( "row" );
+		row.Style.Set( "flex-direction: row; align-items: center; gap: 6px; min-height: 32px;" );
+		var label = row.AddChild<Label>( "label name" );
+		label.Text = title;
+		label.Style.Set( "width: 167px; flex-shrink: 0;" );
+		return row;
+	}
+
+	Button AddButton( Panel row, string name, Action click )
+	{
+		var button = row.AddChild<Button>( name );
 		button.FocusOnClick = false;
 		button.Style.Set( "position: relative; flex-shrink: 0; height: 26px; padding: 0px 8px; background-color: #403c38; color: #eee8dd; " +
 			"align-items: center; border-radius: 2px; font-size: 14px; pointer-events: all; cursor: pointer;" );
@@ -162,9 +188,12 @@ public class DropItemKey : Component
 	void UpdateButtons()
 	{
 		if ( _bind?.IsValid != true ) return;
-		_bind.Text = Local( "Drop item", "Largar item" ) + "  " + (_key == Disabled ? Local( "Off", "Desligado" ) : _key);
+		_bind.Text = _nativeKeys.TryGetValue( _key, out var native )
+			? Local( "Custom key…", "Tecla personalizada…" ) : _key == Disabled ? Local( "Choose a key…", "Escolher tecla…" ) : _key;
 		_disable.Text = Local( "Disable", "Desligar" );
 		_disable.Style.Display = _key == Disabled ? DisplayMode.None : DisplayMode.Flex;
+		foreach ( var choice in _nativeKeys )
+			choice.Value.Style.Set( choice.Key == _key ? "background-color: #408b4d; color: white;" : "background-color: #403c38; color: #eee8dd;" );
 	}
 
 	void CancelCapture()
@@ -177,14 +206,9 @@ public class DropItemKey : Component
 	void HideControls()
 	{
 		CancelCapture();
-		if ( _controls?.IsValid == true )
-		{
-			var bar = _controls.Parent;
-			_controls.Delete( true );
-			if ( bar?.IsValid == true && bar.ChildrenCount == 0 ) bar.Delete( true );
-		}
+		if ( _controls?.IsValid == true ) _controls.Delete( true );
 		_controls = null;
-		_inventoryRoot = null;
+		_nativeKeys.Clear();
 	}
 
 	string Local( string english, string portuguese ) => Lang.Code?.StartsWith( "pt", StringComparison.OrdinalIgnoreCase ) == true ? portuguese : english;

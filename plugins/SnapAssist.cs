@@ -9,7 +9,7 @@ public class SnapAssistConfig
 	public float AlternateEdgeRangeMeters { get; set; } = 0.45f;
 	public float MinimumFreePlacementGapMeters { get; set; } = 0.25f;
 	public bool DefaultSnapEnabled { get; set; } = true;
-	public int ToggleBindSlot { get; set; }
+	public int ToggleBindSlot { get; set; } = 3;
 }
 
 public class SnapAssist : RustPlugin
@@ -34,12 +34,24 @@ public class SnapAssist : RustPlugin
 		foreach ( var player in Players ) OnPlayerConnected( player );
 	}
 
-	public override void OnPlayerConnected( RustPlayer player ) =>
-		SetButton( player, "foundation-snap", Status( player ), "/snap", Math.Clamp( _config.ToggleBindSlot, 0, 4 ) );
+	public override void OnPlayerConnected( RustPlayer player )
+	{
+		bool planControls = CallPlugin( "BuildingTools", "radial-enabled" ) == "1";
+		int slot = Math.Clamp( _config.ToggleBindSlot, 0, 4 );
+		string status = Status( player );
+		SetButton( player, "foundation-snap", status, "/snap", planControls ? 0 : slot );
+		if ( planControls )
+			SetHud( player, "foundation-snap", new PluginHudBlock { Text = $"{slot}|{status}", Css = "display: none" } );
+		else RemoveHud( player, "foundation-snap" );
+	}
 
 	public override void OnUnloaded()
 	{
-		foreach ( var player in Players ) RemoveButton( player, "foundation-snap" );
+		foreach ( var player in Players )
+		{
+			RemoveButton( player, "foundation-snap" );
+			RemoveHud( player, "foundation-snap" );
+		}
 	}
 
 	bool Enabled( string steamId ) => _preferences.TryGetValue( steamId, out var enabled ) ? enabled : _config.DefaultSnapEnabled;
@@ -51,9 +63,11 @@ public class SnapAssist : RustPlugin
 		var player = command.Player;
 		if ( player == null ) return;
 		var mode = command.Arg( 0 );
-		if ( !string.IsNullOrEmpty( mode ) && mode != "on" && mode != "off" ) return;
+		bool fromPlan = mode == "plan";
+		if ( fromPlan && CallPlugin( "BuildingTools", "holds-plan", player.SteamId ) != "1" ) return;
+		if ( !string.IsNullOrEmpty( mode ) && mode != "on" && mode != "off" && !fromPlan ) return;
 		bool previous = Enabled( player.SteamId );
-		bool next = string.IsNullOrEmpty( mode ) ? !previous : mode == "on";
+		bool next = string.IsNullOrEmpty( mode ) || fromPlan ? !previous : mode == "on";
 		if ( previous != next )
 		{
 			_preferences[player.SteamId] = next;
@@ -65,7 +79,7 @@ public class SnapAssist : RustPlugin
 			}
 			OnPlayerConnected( player );
 		}
-		Notify( player, new PluginNotice { Text = Status( player ), Icon = "construction", Seconds = 2f } );
+		if ( !fromPlan ) Notify( player, new PluginNotice { Text = Status( player ), Icon = "construction", Seconds = 2f } );
 	}
 
 	public override string OnPluginCall( string method, string[] args )

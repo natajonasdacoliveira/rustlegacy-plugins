@@ -9,7 +9,7 @@ public class SnapAssistConfig
 	public float CaptureRangeMeters { get; set; } = 2.5f;
 	public float FoundationGroundMarginMeters { get; set; } = 0.6f;
 	public float AlternateEdgeRangeMeters { get; set; } = 0.45f;
-	public float MinimumFreePlacementGapMeters { get; set; } = 0.25f;
+	public float MinimumFreePlacementGapMeters { get; set; } = 0f;
 	public float PreferFreeSnapRangeMeters { get; set; } = 0.55f;
 	public bool DefaultSnapEnabled { get; set; } = true;
 	public int ToggleBindSlot { get; set; } = 3;

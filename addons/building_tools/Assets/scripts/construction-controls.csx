@@ -165,9 +165,11 @@ public class ConstructionControls : Component
 				_bindHandled = true;
 				BeginGesture( _buildBind, held );
 			}
-			else if ( hammer && !placing && Input.Pressed( "Attack1" ) )
+			else if ( hammer && !placing && !player.UiOpen && !player.ClickClosedUi )
 			{
-				if ( SwingHammer( player ) ) Send( "/buildinghammer hit" );
+				bool pressed = Input.Pressed( "Attack1" );
+				bool repeat = Input.Down( "Attack1" ) && _commands.Count == 0 && RealTime.NowDouble >= _nextCommandAt;
+				if ( (pressed || repeat) && SwingHammer( player ) ) Send( "/buildinghammer hit" );
 			}
 			else if ( plan && placing && ServerConfig.InventoryComfort && !player.UiOpen && !player.ClickClosedUi )
 			{

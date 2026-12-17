@@ -36,6 +36,8 @@ public class TriangleBuildingPiece
 	public float Health { get; set; }
 	public Vector3? DoorPosition { get; set; }
 	public long DoorPlacedAt { get; set; }
+	[System.Text.Json.Serialization.JsonIgnore]
+	public bool BlockedPreview { get; set; }
 	public string DoorOwner { get; set; }
 }
 
@@ -50,6 +52,8 @@ public class TriangleBuildingWallEnd
 public class TriangleBuildingWallSnap
 {
 	public float Score { get; set; }
+	public float RayDistance { get; set; } = float.MaxValue;
+	public float RayHeight { get; set; }
 	public TriangleBuildingPiece Piece { get; set; }
 }
 
@@ -73,6 +77,7 @@ public class TriangleBuildingPreview
 	public GameObject Prop { get; set; }
 	public Vector3 Position { get; set; }
 	public float Yaw { get; set; }
+	public bool Blocked { get; set; }
 }
 
 public class TriangleBuildingSelection
@@ -117,6 +122,7 @@ public class TriangleBuilding : RustPlugin
 	float? FreeFoundationGap( RustPlayer player ) =>
 		float.TryParse( CallPlugin( "SnapAssist", "foundation-free-gap", player.SteamId ), out var gap ) ? gap : (float?)null;
 	float? FoundationCaptureRange() => float.TryParse( CallPlugin( "SnapAssist", "foundation-capture-range" ), out var range ) ? range : (float?)null;
+	float PreferFreeSnapRange() => float.TryParse( CallPlugin( "SnapAssist", "prefer-free-snap-range" ), out var range ) ? range : 22f;
 	bool HasPieceCapacity() => _config.MaxManagedPieces <= 0 || _props.Count < _config.MaxManagedPieces;
 	bool CanContinue( RustPlayer player, TriangleBuildingSelection selection ) =>
 		selection.Plan ? HoldsPlan( player ) : player.Inventory.ActiveStack.IsEmpty;
@@ -385,8 +391,7 @@ public class TriangleBuilding : RustPlugin
 		var selection = new TriangleBuildingSelection { Kind = kind, Plan = plan, BeltSlot = beltSlot };
 		if ( !CanPayTriangle( player, TriangleCost( player, selection ), beltSlot ) ) return false;
 		Select( player, selection, plan ? T( player, "{0} · Twig", Label( player, kind ) ) : Label( player, kind ) );
-		var piece = HasPieceCapacity() ? Resolve( player, kind ) : null;
-		UpdateGhost( player, ModelPath( kind ), piece );
+		RefreshTrianglePreview( player, selection );
 		return true;
 	}
 
@@ -602,7 +607,7 @@ public class TriangleBuilding : RustPlugin
 		return CallPlugin( "BuildingTools", "placement-pay", player.SteamId, item, selection.Payment );
 	}
 
-	TriangleBuildingPiece Resolve( RustPlayer player, int kind )
+	TriangleBuildingPiece Resolve( RustPlayer player, int kind, bool showBlocked = false )
 	{
 		var aim = Aim( player, Reach );
 		if ( aim == null ) return null;
@@ -620,7 +625,7 @@ public class TriangleBuilding : RustPlugin
 			bool walls = UsesWalls();
 			piece.WallSupported = walls;
 			piece.RequiresPillars = !walls;
-			if ( walls && ResolveRoofAtWall( player, aim, piece, out var attached ) ) return attached;
+			if ( walls && ResolveRoofAtWall( player, aim, piece, out var attached, showBlocked ) ) return attached;
 			if ( support != null && !support.Square && MayUseBuilding( player, support.Owner ) && !HasRoof( support.Id )
 				&& (walls ? HasWallSupport( player.Scene, Footprint( support ) ) : HasRoofSupports( player.Scene, support, piece.Metal, ToolsActive() ))
 				&& RoofFits( player.Scene, support.Position, Footprint( support ) ) )
@@ -629,58 +634,96 @@ public class TriangleBuilding : RustPlugin
 				piece.Position = support.Position;
 				piece.Yaw = support.Yaw;
 			}
-			else return null;
+			else if ( showBlocked && support != null && !support.Square )
+			{
+				piece.Position = support.Position;
+				piece.Yaw = support.Yaw;
+				return Blocked( piece, true );
+			}
+			else return showBlocked ? BlockedAtAim( player, aim, piece ) : null;
 		}
-		else if ( !PlaceFoundation( player, piece, aim, support ) ) return null;
+		else if ( !PlaceFoundation( player, piece, aim, support ) )
+			return showBlocked ? BlockedAtAim( player, aim, piece, true ) : null;
 
-		if ( (piece.Position - player.WorldPosition).Length > 290f ) return null;
+		if ( (piece.Position - player.WorldPosition).Length > 290f ) return Blocked( piece, showBlocked );
 		return piece;
 	}
 
-	bool ResolveRoofAtWall( RustPlayer player, PluginAim aim, TriangleBuildingPiece candidate, out TriangleBuildingPiece roof )
+	TriangleBuildingPiece Blocked( TriangleBuildingPiece piece, bool showBlocked )
+	{
+		if ( !showBlocked ) return null;
+		piece.BlockedPreview = true;
+		return piece;
+	}
+
+	TriangleBuildingPiece BlockedAtAim( RustPlayer player, PluginAim aim, TriangleBuildingPiece piece, bool foundation = false )
+	{
+		if ( aim == null ) return null;
+		PositionAtAim( player, piece, aim.Point, foundation );
+		return Blocked( piece, true );
+	}
+
+	bool ResolveRoofAtWall( RustPlayer player, PluginAim aim, TriangleBuildingPiece candidate, out TriangleBuildingPiece roof, bool showBlocked = false )
 	{
 		roof = null;
 		if ( aim?.Target == null ) return false;
 		var managed = FindPiece( aim.Target );
 		var native = managed == null ? aim.Target.Components.GetInAncestorsOrSelf<StructurePiece>() : null;
+		if ( (managed != null && PieceItem( managed )?.StructureType == StructureType.Ceiling) || native?.Type == StructureType.Ceiling )
+		{
+			candidate.Position = managed?.Position ?? native.WorldPosition;
+			candidate.Yaw = managed?.Yaw ?? native.WorldRotation.Yaw();
+			roof = Blocked( candidate, showBlocked );
+			return true;
+		}
 		Vector3 midpoint;
 		float yaw;
+		float wallHeight;
 		string owner;
 		if ( managed != null && IsWall( managed ) )
 		{
 			midpoint = managed.Position;
 			yaw = managed.Yaw;
 			owner = managed.Owner;
+			wallHeight = PieceItem( managed ).PlaceModel.Bounds.Maxs.z;
 		}
 		else if ( native != null && IsWallType( native.Type ) )
 		{
 			midpoint = native.WorldPosition;
 			yaw = native.WorldRotation.Yaw();
 			owner = OwnerOf( native.GameObject );
+			wallHeight = native.Definition.PlaceModel.Bounds.Maxs.z;
 		}
 		else return false;
-		if ( !MayUseBuilding( player, owner ) ) return true;
 
 		var normal = Rotation.FromYaw( yaw ) * Vector3.Left;
-		if ( Vector3.Dot( player.Controller.EyePosition - midpoint, normal ) < 0f )
+		bool opposite = Vector3.Dot( player.Controller.EyePosition - midpoint, normal ) < 0f;
+		if ( aim.Point.z - midpoint.z >= wallHeight * 0.75f ) opposite = !opposite;
+		if ( opposite )
 		{
 			normal = -normal;
 			yaw += 180f;
 		}
+		var preferredSide = normal;
+		float preferredYaw = yaw;
+		bool mayUse = MayUseBuilding( player, owner );
 		for ( int side = 0; side < 2; side++ )
 		{
 			candidate.Position = midpoint + normal * (candidate.Square ? HalfEdge : InnerRadius);
 			candidate.Yaw = yaw;
-			if ( (candidate.Position - player.WorldPosition).LengthSquared <= 290f * 290f
+			if ( mayUse && (candidate.Position - player.WorldPosition).LengthSquared <= 290f * 290f
 				&& RoofFits( player.Scene, candidate.Position, Footprint( candidate ) ) )
 			{
 				candidate.WallSupported = true;
 				roof = candidate;
-				break;
+				return true;
 			}
 			normal = -normal;
 			yaw += 180f;
 		}
+		candidate.Position = midpoint + preferredSide * (candidate.Square ? HalfEdge : InnerRadius);
+		candidate.Yaw = preferredYaw;
+		roof = Blocked( candidate, showBlocked );
 		return true;
 	}
 
@@ -697,34 +740,41 @@ public class TriangleBuilding : RustPlugin
 		return true;
 	}
 
-	bool PlaceFoundation( RustPlayer player, TriangleBuildingPiece piece, PluginAim aim, TriangleBuildingPiece support )
+	bool PlaceFoundation( RustPlayer player, TriangleBuildingPiece piece, PluginAim aim, TriangleBuildingPiece support, bool allowGround = true )
 	{
 		var gap = FreeFoundationGap( player );
-		if ( gap.HasValue ) return PlaceGroundFoundation( player, piece, aim, gap.Value );
+		if ( gap.HasValue && PlaceGroundFoundation( player, piece, aim, gap.Value ) ) return true;
+		float assistRange = gap.HasValue ? PreferFreeSnapRange() : float.MaxValue;
 		var margin = FoundationGroundMargin();
-		if ( !piece.Square && margin.HasValue && SnapFoundationFromGround( player, piece, aim, margin.Value ) ) return true;
+		if ( margin.HasValue && (!piece.Square || gap.HasValue || !allowGround)
+			&& SnapFoundationFromGround( player, piece, aim, margin.Value, aimRadius: assistRange ) ) return true;
 
 		var square = FoundationTarget( player, aim );
 		float inset = piece.Square ? HalfEdge : InnerRadius;
 		if ( support != null && support.FoundationId == 0 && MayUseBuilding( player, support.Owner ) )
-			return SnapToFreeEdge( player, piece, support.Position, Footprint( support ), aim.Point, inset );
+			return SnapToFreeEdge( player, piece, support.Position, Footprint( support ), aim.Point, inset, assistRange );
 		else if ( square != null && MayUseBuilding( player, OwnerOf( square.GameObject ) ) )
 		{
 			var center = SquareTop( square );
-			return SnapToFreeEdge( player, piece, center, SquareCorners( center, square.WorldRotation ), aim.Point, inset );
+			return SnapToFreeEdge( player, piece, center, SquareCorners( center, square.WorldRotation ), aim.Point, inset, assistRange );
 		}
 		if ( !piece.Square && !margin.HasValue && SnapFoundationFromGround( player, piece, aim, 0f, true ) ) return true;
-		return PlaceGroundFoundation( player, piece, aim, 0f );
+		return allowGround && !gap.HasValue && PlaceGroundFoundation( player, piece, aim, 0f );
 	}
 
 	bool PlaceGroundFoundation( RustPlayer player, TriangleBuildingPiece piece, PluginAim aim, float gap )
 	{
 		if ( aim.Kind != "world" || aim.Normal.z < 0.85f ) return false;
-		piece.Position = aim.Point + Vector3.Up * 12f;
-		var facing = aim.Point - player.WorldPosition;
+		PositionAtAim( player, piece, aim.Point, true );
+		return (piece.Position - player.WorldPosition).Length <= 290f && FoundationFits( player, piece.Position, Footprint( piece ), Vector3.Zero, gap );
+	}
+
+	void PositionAtAim( RustPlayer player, TriangleBuildingPiece piece, Vector3 point, bool foundation )
+	{
+		piece.Position = point + Vector3.Up * (foundation ? 12f : 0f);
+		var facing = point - player.WorldPosition;
 		double degrees = Math.Atan2( facing.y, facing.x ) * 180d / Math.PI;
 		piece.Yaw = (float)Math.Round( degrees / 15d ) * 15f;
-		return (piece.Position - player.WorldPosition).Length <= 290f && FoundationFits( player, piece.Position, Footprint( piece ), Vector3.Zero, gap );
 	}
 
 	float? FoundationGroundMargin() =>
@@ -736,7 +786,7 @@ public class TriangleBuilding : RustPlugin
 		return margin.HasValue && SnapFoundationFromGround( player, piece, aim, margin.Value );
 	}
 
-	bool SnapFoundationFromGround( RustPlayer player, TriangleBuildingPiece piece, PluginAim aim, float margin, bool squaresOnly = false )
+	bool SnapFoundationFromGround( RustPlayer player, TriangleBuildingPiece piece, PluginAim aim, float margin, bool squaresOnly = false, float aimRadius = 0f )
 	{
 		if ( aim?.Kind != "world" || aim.Normal.z < 0.85f ) return false;
 
@@ -750,7 +800,7 @@ public class TriangleBuilding : RustPlugin
 			if ( Math.Abs( offset.z ) > 45f || offset.WithZ( 0f ).LengthSquared > reach * reach
 				|| (squaresOnly && !foundation.Square) || !IsManagedFoundation( foundation ) || !_props.ContainsKey( foundation.Id )
 				|| !MayUseBuilding( player, foundation.Owner ) ) continue;
-			ScoreGroundEdges( player, piece, candidate, hit, foundation.Position, Footprint( foundation ), margin, ref best );
+			ScoreGroundEdges( player, piece, candidate, hit, foundation.Position, Footprint( foundation ), margin, aimRadius, ref best );
 		}
 
 		var radius = new Vector3( reach, reach, 45f );
@@ -761,13 +811,13 @@ public class TriangleBuilding : RustPlugin
 			if ( foundation == null || !squares.Add( foundation ) || !MayUseBuilding( player, OwnerOf( foundation.GameObject ) ) ) continue;
 			var center = SquareTop( foundation );
 			if ( Math.Abs( center.z - hit.z ) > 45f || (squaresOnly && (center - hit).WithZ( 0f ).LengthSquared > reach * reach) ) continue;
-			ScoreGroundEdges( player, piece, candidate, hit, center, SquareCorners( center, foundation.WorldRotation ), margin, ref best );
+			ScoreGroundEdges( player, piece, candidate, hit, center, SquareCorners( center, foundation.WorldRotation ), margin, aimRadius, ref best );
 		}
 		return best < float.MaxValue;
 	}
 
 	void ScoreGroundEdges( RustPlayer player, TriangleBuildingPiece piece, TriangleBuildingPiece candidate, Vector3 hit,
-		Vector3 center, List<Vector3> corners, float margin, ref float best )
+		Vector3 center, List<Vector3> corners, float margin, float aimRadius, ref float best )
 	{
 		float inset = piece.Square ? HalfEdge : InnerRadius;
 		float depthLimit = piece.Square ? HalfEdge * 2f : InnerRadius * 3f;
@@ -786,6 +836,7 @@ public class TriangleBuilding : RustPlugin
 
 			// Favor the footprint under the cursor over a neighboring edge reached by the margin.
 			float score = (offset - outward * inset).LengthSquared;
+			if ( aimRadius > 0f && score > aimRadius * aimRadius ) continue;
 			if ( depth > depthLimit || across > halfWidth ) score += HalfEdge * HalfEdge * 4f;
 			if ( score >= best || !TryFoundationEdge( player, candidate, center, corners, i, inset ) ) continue;
 			best = score;
@@ -798,11 +849,9 @@ public class TriangleBuilding : RustPlugin
 	{
 		if ( aim == null ) return null;
 		var candidate = new TriangleBuildingPiece { Square = true };
-		var gap = FreeFoundationGap( player );
-		if ( gap.HasValue ) return PlaceGroundFoundation( player, candidate, aim, gap.Value ) ? candidate : null;
-		if ( SnapFoundationFromGround( player, candidate, aim ) ) return candidate;
-
 		var support = AimedFoundation( player, aim );
+		if ( FoundationGroundMargin().HasValue )
+			return PlaceFoundation( player, candidate, aim, support, false ) ? candidate : null;
 		if ( support == null || support.FoundationId != 0 || !MayUseBuilding( player, support.Owner ) ) return null;
 
 		return SnapToFreeEdge( player, candidate, support.Position, Footprint( support ), aim.Point, HalfEdge ) ? candidate : null;
@@ -865,16 +914,21 @@ public class TriangleBuilding : RustPlugin
 		return found;
 	}
 
-	TriangleBuildingPiece ResolvePillarlessWall( RustPlayer player, PluginAim aim, ItemDefinition item )
+	TriangleBuildingPiece ResolvePillarlessWall( RustPlayer player, PluginAim aim, ItemDefinition item, bool showBlocked = false )
 	{
 		var targeted = FindPiece( aim?.Target );
 		var targetedSquare = NativeFoundation( aim?.Target );
+		if ( targeted != null && IsWall( targeted ) )
+			return Blocked( new TriangleBuildingPiece { Position = targeted.Position, Yaw = targeted.Yaw, Attachment = item.Title, Square = targeted.Square }, showBlocked );
+		var nativeWall = aim?.Target?.Components.GetInAncestorsOrSelf<StructurePiece>();
+		if ( nativeWall != null && IsWallType( nativeWall.Type ) )
+			return Blocked( new TriangleBuildingPiece { Position = nativeWall.WorldPosition, Yaw = nativeWall.WorldRotation.Yaw(), Attachment = item.Title, Square = true }, showBlocked );
 		// For a ray above the deck, target the future wall face without looking through existing solids.
 		var eye = player.Controller.EyePosition;
 		var forward = player.Controller.EyeAngles.Forward;
 		var ray = player.Scene.Trace.Ray( eye, eye + forward * (Reach * 39.3701f) )
 			.IgnoreGameObjectHierarchy( player.GameObject ).Run();
-		float rayLength = (ray.EndPosition - eye).Length;
+		float rayLength = ray.Hit ? (ray.EndPosition - eye).Length : Reach * 39.3701f;
 		float wallHeight = item.PlaceModel.Bounds.Maxs.z;
 		bool deckAim = aim != null && !AimedTooHigh( aim, targeted );
 
@@ -908,11 +962,12 @@ public class TriangleBuilding : RustPlugin
 		foreach ( var option in choices )
 		{
 			if ( best == null || option.Score < best.Score ) best = option;
-			if ( preview != null && preview.Model == item.PlaceModel.Name && SameAnchor( option.Piece.Position, preview.Position )
+			if ( preview != null && !preview.Blocked && preview.Model == item.PlaceModel.Name && SameAnchor( option.Piece.Position, preview.Position )
 				&& (previous == null || option.Score < previous.Score) ) previous = option;
 		}
-		if ( best == null || WallAt( player.Scene, best.Piece.Position ) ) return null;
-		if ( previous != null && previous.Score <= best.Score + WallSnapHysteresis && !WallAt( player.Scene, previous.Piece.Position ) )
+		if ( best == null ) return null;
+		bool occupied = WallAt( player.Scene, best.Piece.Position );
+		if ( !occupied && previous != null && previous.Score <= best.Score + WallSnapHysteresis && !WallAt( player.Scene, previous.Piece.Position ) )
 		{
 			best = previous;
 			best.Piece.Yaw = preview.Yaw;
@@ -923,7 +978,7 @@ public class TriangleBuilding : RustPlugin
 		piece.Attachment = item.Title;
 		piece.Metal = item.StructureMaterial == StructureMaterial.Metal;
 		piece.Health = item.MaxHealth;
-		return piece;
+		return occupied ? Blocked( piece, showBlocked ) : piece;
 	}
 
 	bool AimedTooHigh( PluginAim aim, TriangleBuildingPiece target )
@@ -946,6 +1001,8 @@ public class TriangleBuilding : RustPlugin
 		var eye = player.Controller.EyePosition;
 		var forward = player.Controller.EyeAngles.Forward;
 		var direction = forward.WithZ( 0f ).Normal;
+		TriangleBuildingWallSnap nearFace = null;
+		TriangleBuildingWallSnap farFace = null;
 		for ( int i = 0; i < corners.Count; i++ )
 		{
 			var start = corners[i];
@@ -969,6 +1026,8 @@ public class TriangleBuilding : RustPlugin
 
 			var normal = new Vector3( -tangent.y, tangent.x, 0f );
 			float facing = Vector3.Dot( forward, normal );
+			float faceDistance = float.MaxValue;
+			float faceHeight = 0f;
 			if ( Math.Abs( facing ) >= 0.08f )
 			{
 				float travel = Vector3.Dot( start - eye, normal ) / facing;
@@ -979,13 +1038,20 @@ public class TriangleBuilding : RustPlugin
 				{
 					float overhang = Math.Max( 0f, Math.Max( -offset, offset - edge.Length ) );
 					score = Math.Min( score, overhang * 2f + travel * 0.06f - 20f );
+					if ( overhang == 0f )
+					{
+						faceDistance = travel;
+						faceHeight = projected.z;
+					}
 				}
 			}
 			if ( score == float.MaxValue ) continue;
 			if ( targeted ) score -= 4f;
-			choices.Add( new TriangleBuildingWallSnap
+			var option = new TriangleBuildingWallSnap
 			{
 				Score = score,
+				RayDistance = faceDistance,
+				RayHeight = faceHeight,
 				Piece = new TriangleBuildingPiece
 				{
 					FoundationId = anchor.FoundationId,
@@ -995,8 +1061,16 @@ public class TriangleBuilding : RustPlugin
 					Position = position,
 					Yaw = (float)(Math.Atan2( edge.y, edge.x ) * 180d / Math.PI)
 				}
-			} );
+			};
+			choices.Add( option );
+			if ( faceDistance == float.MaxValue ) continue;
+			if ( nearFace == null || faceDistance < nearFace.RayDistance ) nearFace = option;
+			if ( farFace == null || faceDistance > farFace.RayDistance ) farFace = option;
 		}
+		// Looking upward through the upper half of the far face selects the back edge.
+		if ( forward.z > 0.04f && farFace != null && farFace != nearFace
+			&& farFace.RayDistance - nearFace.RayDistance > 32f && farFace.RayHeight >= wallHeight * 0.55f )
+			farFace.Score = Math.Min( farFace.Score, nearFace.Score - WallSnapHysteresis - 4f );
 	}
 
 
@@ -1175,10 +1249,16 @@ public class TriangleBuilding : RustPlugin
 				RefreshHeldPiece( player, selection );
 				continue;
 			}
-			int kind = selection.Kind;
-			var candidate = HasPieceCapacity() && CanPayTriangle( player, TriangleCost( player, selection ), selection.BeltSlot ) ? Resolve( player, kind ) : null;
-			UpdateGhost( player, ModelPath( kind ), candidate );
+			RefreshTrianglePreview( player, selection );
 		}
+	}
+
+	void RefreshTrianglePreview( RustPlayer player, TriangleBuildingSelection selection )
+	{
+		int kind = selection.Kind;
+		var piece = Resolve( player, kind, true );
+		ShowPlacementPreview( player, ModelPath( kind ), ItemDatabase.Find( Icon( kind ) ), piece,
+			HasPieceCapacity() && CanPayTriangle( player, TriangleCost( player, selection ), selection.BeltSlot ) );
 	}
 
 	void TrySnapHeldPiece( RustPlayer player )
@@ -1271,22 +1351,25 @@ public class TriangleBuilding : RustPlugin
 			}
 			return;
 		}
-		if ( ManagedSquareOrAttachment( player, selection, out var managed ) )
+		var item = selection.HeldItem;
+		bool square = item.StructureType == StructureType.Foundation;
+		if ( ManagedSquareOrAttachment( player, selection, out var managed, true ) )
 		{
-			if ( managed == null || !HasPieceCapacity() || !CanPlaceHeldPiece( player, selection ) ) ClearGhost( player.SteamId );
-			else UpdateGhost( player, PlacedModel( managed ), new TriangleBuildingPiece { Position = RenderOrigin( managed ), Yaw = managed.Yaw } );
+			if ( managed == null )
+				managed = BlockedAtAim( player, Aim( player, Reach ), NewSquareAttachment( player, item ), square );
+			ShowPlacementPreview( player, managed == null ? item.PlaceModel.Name : PlacedModel( managed ), item, managed,
+				HasPieceCapacity() && CanPlaceHeldPiece( player, selection ) );
 			return;
 		}
 		var aim = Aim( player, Reach );
-		var item = selection.HeldItem;
-		bool square = item.StructureType == StructureType.Foundation;
 		if ( square )
 		{
-			var foundation = CanPlaceHeldPiece( player, selection ) ? ResolveSquare( player, aim ) : null;
+			var foundation = ResolveSquare( player, aim );
 			if ( foundation != null || FreeFoundationGap( player ).HasValue )
 			{
-				if ( foundation != null ) foundation.Position -= Vector3.Up * SquareDeckHeight( item );
-				UpdateGhost( player, item.PlaceModel.Name, foundation );
+				if ( foundation == null ) foundation = BlockedAtAim( player, aim, NewSquareAttachment( player, item ), true );
+				if ( foundation != null ) foundation.Attachment = item.Title;
+				ShowPlacementPreview( player, item.PlaceModel.Name, item, foundation, CanPlaceHeldPiece( player, selection ) );
 				return;
 			}
 		}
@@ -1303,9 +1386,20 @@ public class TriangleBuilding : RustPlugin
 			return;
 		}
 
-		var candidate = !square && HasPieceCapacity() && CanPlaceHeldPiece( player, selection )
-			? ResolveAttachment( player, aim, item ) : null;
-		UpdateGhost( player, item.PlaceModel.Name, candidate );
+		var candidate = !square ? ResolveAttachment( player, aim, item ) : null;
+		ShowPlacementPreview( player, item.PlaceModel.Name, item, candidate, HasPieceCapacity() && CanPlaceHeldPiece( player, selection ) );
+	}
+
+	void ShowPlacementPreview( RustPlayer player, string model, ItemDefinition item, TriangleBuildingPiece candidate, bool canPay )
+	{
+		if ( candidate == null || string.IsNullOrEmpty( model ) )
+		{
+			ClearGhost( player.SteamId );
+			return;
+		}
+		var origin = RenderOrigin( candidate );
+		bool blocked = candidate.BlockedPreview || !canPay || item == null || !AllowsPlacement( player, item, origin, Rotation.FromYaw( candidate.Yaw ) );
+		UpdateGhost( player, model, new TriangleBuildingPiece { Position = origin, Yaw = candidate.Yaw, BlockedPreview = blocked } );
 	}
 
 	void UpdateGhost( RustPlayer player, string model, TriangleBuildingPiece piece, bool lockToSocket = false )
@@ -1322,16 +1416,21 @@ public class TriangleBuilding : RustPlugin
 			var prop = SpawnProp( model, piece.Position, piece.Yaw, false );
 			if ( prop == null || !prop.IsValid() ) return;
 			SetPropFor( prop, player );
-			SetPropLook( prop, "#76ce906b" );
+			SetPropLook( prop, piece.BlockedPreview ? "#ef5c556e" : "#76ce906b" );
 			var renderer = prop.Components.Get<ModelRenderer>();
 			if ( renderer != null ) renderer.MaterialOverride = Material.Load( GhostMaterial );
 			_previews[player.SteamId] = new TriangleBuildingPreview
 			{
-				Prop = prop, Position = piece.Position, Yaw = piece.Yaw, Model = model
+				Prop = prop, Position = piece.Position, Yaw = piece.Yaw, Model = model, Blocked = piece.BlockedPreview
 			};
 			return;
 		}
 		var preview = _previews[player.SteamId];
+		if ( preview.Blocked != piece.BlockedPreview )
+		{
+			SetPropLook( preview.Prop, piece.BlockedPreview ? "#ef5c556e" : "#76ce906b" );
+			preview.Blocked = piece.BlockedPreview;
+		}
 		if ( (preview.Position - piece.Position).Length < 1f && Math.Abs( preview.Yaw - piece.Yaw ) < 0.5f ) return;
 		MoveProp( preview.Prop, piece.Position, piece.Yaw, lockToSocket ? 0f : 0.08f );
 		preview.Position = piece.Position;
@@ -1379,22 +1478,23 @@ public class TriangleBuilding : RustPlugin
 		};
 	}
 
-	bool SnapToFreeEdge( RustPlayer player, TriangleBuildingPiece piece, Vector3 center, List<Vector3> corners, Vector3 hit, float inset )
+	bool SnapToFreeEdge( RustPlayer player, TriangleBuildingPiece piece, Vector3 center, List<Vector3> corners, Vector3 hit, float inset, float aimRadius = 0f )
 	{
+		if ( aimRadius <= 0f ) aimRadius = float.MaxValue;
 		var distances = new string[corners.Count];
 		int nearest = 0;
 		float best = float.MaxValue;
 		for ( int edge = 0; edge < corners.Count; edge++ )
 		{
 			float distance = (float)Math.Sqrt( DistanceToEdgeSquared( hit, corners[edge], corners[(edge + 1) % corners.Count] ) );
-			distances[edge] = distance.ToString();
+			distances[edge] = (distance <= aimRadius ? distance : float.MaxValue).ToString();
 			if ( distance >= best ) continue;
 			best = distance;
 			nearest = edge;
 		}
 		var choices = CallPlugin( "SnapAssist", "foundation-edges", distances );
 		if ( choices == null )
-			return best <= EdgeAimDistance && TryFoundationEdge( player, piece, center, corners, nearest, inset );
+			return best <= Math.Min( EdgeAimDistance, aimRadius ) && TryFoundationEdge( player, piece, center, corners, nearest, inset );
 		foreach ( var edge in choices.Split( ',' ) )
 			if ( int.TryParse( edge, out var index ) && index >= 0 && index < corners.Count
 				&& TryFoundationEdge( player, piece, center, corners, index, inset ) ) return true;
@@ -1934,7 +2034,7 @@ public class TriangleBuilding : RustPlugin
 		Health = item.MaxHealth
 	};
 
-	bool ManagedSquareOrAttachment( RustPlayer player, TriangleBuildingSelection selection, out TriangleBuildingPiece piece )
+	bool ManagedSquareOrAttachment( RustPlayer player, TriangleBuildingSelection selection, out TriangleBuildingPiece piece, bool showBlocked = false )
 	{
 		piece = null;
 		var item = selection.HeldItem;
@@ -1949,7 +2049,7 @@ public class TriangleBuilding : RustPlugin
 		var aim = Aim( player, Reach );
 		if ( walls && IsWallType( type ) )
 		{
-			piece = ResolvePillarlessWall( player, aim, item );
+			piece = ResolvePillarlessWall( player, aim, item, showBlocked );
 			return true;
 		}
 		if ( aim == null ) return selection.Plan;
@@ -1962,7 +2062,7 @@ public class TriangleBuilding : RustPlugin
 			var gap = FreeFoundationGap( player );
 			if ( gap.HasValue )
 			{
-				if ( PlaceGroundFoundation( player, foundation, aim, gap.Value ) ) piece = foundation;
+				if ( PlaceFoundation( player, foundation, aim, support ) ) piece = foundation;
 				return true;
 			}
 			if ( SnapFoundationFromGround( player, foundation, aim ) )
@@ -1984,7 +2084,7 @@ public class TriangleBuilding : RustPlugin
 		}
 
 		var candidate = NewSquareAttachment( player, item );
-		if ( type == StructureType.Ceiling && walls && ResolveRoofAtWall( player, aim, candidate, out piece ) ) return true;
+		if ( type == StructureType.Ceiling && walls && ResolveRoofAtWall( player, aim, candidate, out piece, showBlocked ) ) return true;
 		if ( support != null && !support.Square )
 		{
 			if ( type == StructureType.Pillar || IsWallType( type ) )
@@ -2026,17 +2126,13 @@ public class TriangleBuilding : RustPlugin
 		}
 		else if ( type == StructureType.Ceiling )
 		{
-			if ( !RoofFits( player.Scene, center, corners ) ) return true;
 			candidate.WallSupported = walls;
 			candidate.RequiresPillars = !walls;
-			if ( walls )
+			if ( !RoofFits( player.Scene, center, corners )
+				|| !(walls ? HasWallSupport( player.Scene, corners ) : HasRoofSupports( player.Scene, candidate, candidate.Metal, true )) )
 			{
-				if ( !HasWallSupport( player.Scene, corners ) ) return true;
-			}
-			else
-			{
-				foreach ( var corner in corners )
-					if ( !HasPillar( player.Scene, corner, null ) ) return true;
+				piece = Blocked( candidate, showBlocked );
+				return true;
 			}
 		}
 		else if ( type == StructureType.Pillar )

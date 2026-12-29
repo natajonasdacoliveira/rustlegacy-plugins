@@ -115,16 +115,16 @@ public class BuildingTools : RustPlugin
 		DefineItem( new PluginItem
 		{
 			Id = PlanId, Base = "Paper", Title = Plan, Tint = "#4f9dff",
-			Icon = "https://raw.githubusercontent.com/LehaSex/rust-game-icons/main/large/construction/building.planner.png",
 			Description = "Equip to build. Hold right mouse or your construction bind."
 		} );
 		DefineItem( new PluginItem
 		{
 			Id = HammerId, Base = "Paper", Title = Hammer, Description = "Strike to repair. Hold right mouse to upgrade or edit a piece.",
-			Tint = "#e5cba4",
-			Icon = "https://cdn.sbox.game/org/rust/w_hammer/thumb/af935a60b7301211c4138294dcbd4df925b8e5d99f8d43514c6f0387db420869-rgba.png",
-			ViewModel = "rust.v_hammer", WorldModel = "rust.w_hammer",
-			Sequences = { ["deploy"] = "deploy", ["idle"] = "idle" }
+			// Borrow the game's hammer art only. Keep Paper as the base for both tools.
+			Tint = "#e5cba4", Icon = "Uber Hammer",
+			ViewModel = "models/legacy/vm_hammer/vm_hammer.vmdl", ViewOffset = "-3.94,-0.98,-1.97",
+			WorldModel = "models/legacy/held_hammer/held_hammer.vmdl",
+			Sequences = { ["deploy"] = "deploy", ["fire"] = "fire_1" }
 		} );
 		DefineRecipe( new PluginRecipe { Result = PlanId, KnownByDefault = true, Ingredients = { ["Wood"] = 10 } } );
 		DefineRecipe( new PluginRecipe { Result = HammerId, KnownByDefault = true, Ingredients = { ["Wood"] = 30, ["Stones"] = 10 } } );

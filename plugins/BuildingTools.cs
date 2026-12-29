@@ -549,8 +549,18 @@ public class BuildingTools : RustPlugin
 		if ( target is DeployableObject prop && prop.Definition != null )
 			return RepairCost( prop.Health, prop.Definition.MaxHealth, prop.Definition.RepairAmount );
 		if ( target is Vehicle car && car.Definition != null )
-			return RepairCost( car.Health, car.MaxHealth, car.Definition.RepairAmount );
+			return VehicleRepairUnits( car.Health, car.MaxHealth, car.Definition.RepairAmount );
 		return 0;
+	}
+
+	// Vehicle health is read-only. Only quote whole units that fit under the per-hit cap.
+	int VehicleRepairUnits( float health, float maximum, int fullCost )
+	{
+		if ( fullCost < 1 || health >= maximum ) return 0;
+		int units = RepairCost( health, maximum, fullCost );
+		if ( units > 0 && BuildingRules.RepairHeal( maximum, health, fullCost, units ) > RepairCap( maximum ) )
+			units--;
+		return units;
 	}
 
 	string ObjectRepairQuote( RustPlayer player, IRepairable target )
@@ -576,11 +586,7 @@ public class BuildingTools : RustPlugin
 			if ( deployable.Health <= previous ) return;
 			deployable.Health = Math.Min( deployable.Health, previous + RepairCap( deployable.Definition.MaxHealth ) );
 		}
-		else if ( repairable is Vehicle vehicle )
-		{
-			if ( vehicle.Health <= previous ) return;
-			vehicle.Health = Math.Min( vehicle.Health, previous + RepairCap( vehicle.MaxHealth ) );
-		}
+		else if ( repairable is Vehicle vehicle && vehicle.Health <= previous ) return;
 		SaveWorldSoon();
 		PlayRepairSound( material.Title.Contains( "Metal", StringComparison.OrdinalIgnoreCase ), target.WorldPosition );
 	}

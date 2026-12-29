@@ -1746,6 +1746,7 @@ public class TriangleBuilding : RustPlugin
 		var frame = AimedDoorway( player );
 		if ( frame == null ) return;
 		var item = selection.HeldItem;
+		if ( item == null || player.Inventory.Get( selection.BeltSlot ).Definition != item ) return;
 		var socket = _props[frame.Id];
 		var mount = BuildingPlacer.SocketTransform( item, socket, 0 );
 		var position = mount.Item1;
@@ -1753,7 +1754,11 @@ public class TriangleBuilding : RustPlugin
 		if ( NoPlacementZone.Blocks( player.Scene, item, position, rotation ) || !PluginHost.CanBuild( player, item, position ) ) return;
 		var door = DeployableObject.Spawn( player.Scene, item, position, rotation, player.SteamId, socket );
 		if ( door == null || !door.IsValid() ) return;
-		if ( !player.Inventory.TakeFromSlot( selection.BeltSlot, 1 ) ) { door.GameObject.Destroy(); return; }
+		if ( player.Inventory.Get( selection.BeltSlot ).Definition != item || !player.Inventory.TakeFromSlot( selection.BeltSlot, 1 ) )
+		{
+			door.GameObject.Destroy();
+			return;
+		}
 		var oldPosition = frame.DoorPosition;
 		var oldTime = frame.DoorPlacedAt;
 		var oldOwner = frame.DoorOwner;

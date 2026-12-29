@@ -64,6 +64,8 @@ public class TriangleBuilding : RustPlugin
 	const string GhostMaterial = "materials/ghost/ghost_deployable.vmat";
 	const string Planks = "Wood Planks";
 	const string LowQualityMetal = "Low Quality Metal";
+	// Native foundations are positioned at the base. Snap candidates use the walkable deck.
+	const float TriangleDeckHeight = 157.48f;
 	const float HalfEdge = 98.425f;
 	const float InnerRadius = 56.8257f;
 	const float EdgeAimDistance = 46f;
@@ -141,6 +143,12 @@ public class TriangleBuilding : RustPlugin
 		AddCommand( "trianglecancel", CancelCommand, "Cancela a construção triangular" );
 
 		_assetsReady = HasModel( FoundationModel, true ) && HasModel( RoofModel, true ) && HasModel( CursorModel, false );
+		if ( _assetsReady && Math.Abs( Model.Load( FoundationModel ).PhysicsBounds.Maxs.z - TriangleDeckHeight ) > 0.1f )
+		{
+			_assetsReady = false;
+			Puts( "TriangleBuilding requires the addon with a 157.48 unit foundation deck." );
+			return;
+		}
 		if ( !_assetsReady )
 		{
 			Puts( "Monte o addon TriangleBuilding Assets com os modelos triangulares e recarregue o plugin." );
@@ -497,8 +505,8 @@ public class TriangleBuilding : RustPlugin
 	}
 
 	Vector3 Origin( TriangleBuildingCandidate piece, ItemDefinition item ) =>
-		piece.Square && item.StructureType == StructureType.Foundation
-			? piece.Position - Vector3.Up * SquareDeckHeight( item ) : piece.Position;
+		item.StructureType == StructureType.Foundation
+			? piece.Position - Vector3.Up * (piece.Square ? SquareDeckHeight( item ) : TriangleDeckHeight) : piece.Position;
 
 	bool Allowed( RustPlayer player, TriangleBuildingCandidate piece, ItemDefinition item )
 	{
@@ -524,7 +532,7 @@ public class TriangleBuilding : RustPlugin
 
 		// The engine can move the requested transform slightly when it snaps onto a grid.
 		bool triangle = _kinds.ContainsKey( item.VariantId );
-		var center = triangle ? spot.Position : spot.Position + Vector3.Up * SquareDeckHeight( item );
+		var center = spot.Position + Vector3.Up * (triangle ? TriangleDeckHeight : SquareDeckHeight( item ));
 		var footprint = triangle ? Corners( center, spot.Rotation.Yaw() ) : SquareCorners( center, spot.Rotation );
 		return ClearOfFoundations( player, center, footprint, 0f, !triangle ) ? (bool?)null : false;
 	}
@@ -1065,11 +1073,12 @@ public class TriangleBuilding : RustPlugin
 	}
 
 	Vector3 Deck( StructurePiece piece ) =>
-		piece.Type == StructureType.Foundation && !Triangular( piece )
-			? piece.WorldPosition + Vector3.Up * SquareDeckHeight( piece.Definition ) : piece.WorldPosition;
+		piece.Type == StructureType.Foundation
+			? piece.WorldPosition + Vector3.Up * (Triangular( piece ) ? TriangleDeckHeight : SquareDeckHeight( piece.Definition ))
+			: piece.WorldPosition;
 
 	List<Vector3> Footprint( StructurePiece piece ) => Triangular( piece )
-		? Corners( piece.WorldPosition, piece.WorldRotation.Yaw() )
+		? Corners( Deck( piece ), piece.WorldRotation.Yaw() )
 		: SquareCorners( Deck( piece ), piece.WorldRotation );
 
 	List<Vector3> Footprint( TriangleBuildingCandidate foundation ) => foundation.Square
@@ -1204,7 +1213,7 @@ public class TriangleBuilding : RustPlugin
 		_previews.Remove( owner );
 	}
 
-	float FoundationSupportDepth( bool square ) => square ? 32f : -Model.Load( FoundationModel ).PhysicsBounds.Mins.z - 4f;
+	float FoundationSupportDepth( bool square ) => square ? 32f : TriangleDeckHeight - Model.Load( FoundationModel ).PhysicsBounds.Mins.z - 4f;
 
 	float? GroundLift( RustPlayer player, Vector3 center, List<Vector3> footprint, bool allowLift, bool square )
 	{

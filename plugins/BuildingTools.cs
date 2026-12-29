@@ -62,6 +62,8 @@ public class BuildingTools : RustPlugin
 	const float UnitsPerMeter = 39.3701f;
 	readonly Dictionary<string, BuildingHammerMenu> _hammerMenus = new Dictionary<string, BuildingHammerMenu>();
 	readonly Dictionary<string, RealTimeUntil> _hammerSwings = new Dictionary<string, RealTimeUntil>();
+	readonly Dictionary<string, int> _pendingRepairs = new Dictionary<string, int>();
+	int _nextRepair;
 	readonly Dictionary<string, string> _hammerHealth = new Dictionary<string, string>();
 	readonly Dictionary<string, TimeSince> _planEquips = new Dictionary<string, TimeSince>();
 	BuildingToolsConfig _config;
@@ -157,13 +159,16 @@ public class BuildingTools : RustPlugin
 			RemoveHud( player, "crafting" );
 			RemoveHud( player, "hide-interaction-repair" );
 			RemoveHud( player, "hammer-health" );
+			SendToClient( player, "hammer", null );
 		}
+		_pendingRepairs.Clear();
 	}
 
 	public override void OnPlayerDisconnected( RustPlayer player )
 	{
 		_hammerMenus.Remove( player.SteamId );
 		_hammerSwings.Remove( player.SteamId );
+		_pendingRepairs.Remove( player.SteamId );
 		_hammerHealth.Remove( player.SteamId );
 		_planEquips.Remove( player.SteamId );
 		_placing.Remove( player.SteamId );
@@ -309,6 +314,8 @@ public class BuildingTools : RustPlugin
 			StartHammerSwing( player, session );
 			return;
 		}
+		// An explicit edit supersedes a repair that has not landed yet.
+		_pendingRepairs.Remove( player.SteamId );
 		var target = session == null ? Aim( player, HammerReach )?.Target : session.Target;
 		if ( target == null || !target.IsValid() ) return;
 		// Recheck on the server even for direct commands and menus opened before the last hit.
@@ -332,9 +339,19 @@ public class BuildingTools : RustPlugin
 
 	void StartHammerSwing( RustPlayer player, BuildingHammerMenu menu )
 	{
-		if ( _hammerSwings.TryGetValue( player.SteamId, out var ready ) && !ready ) return;
-		_hammerSwings[player.SteamId] = HammerSwingSeconds;
-		After( HammerImpactSeconds, () => HammerImpact( player, menu ) );
+		string id = player.SteamId;
+		if ( _hammerSwings.TryGetValue( id, out var ready ) && !ready ) return;
+		_hammerSwings[id] = HammerSwingSeconds;
+		var equippedAt = player.Inventory.SinceActiveSlotChanged;
+		int swing = ++_nextRepair;
+		_pendingRepairs[id] = swing;
+		After( HammerImpactSeconds, () =>
+		{
+			if ( !_pendingRepairs.TryGetValue( id, out var current ) || current != swing ) return;
+			_pendingRepairs.Remove( id );
+			if ( !player.IsValid() || player.Inventory == null || !player.Inventory.SinceActiveSlotChanged.Equals( equippedAt ) ) return;
+			HammerImpact( player, menu );
+		} );
 	}
 
 	void HammerImpact( RustPlayer player, BuildingHammerMenu menu )
@@ -434,6 +451,7 @@ public class BuildingTools : RustPlugin
 
 	void OpenHammer( RustPlayer player, int gesture )
 	{
+		_pendingRepairs.Remove( player.SteamId );
 		CloseHammer( player );
 		var aim = Aim( player, HammerReach );
 		if ( aim?.Target == null ) return;
@@ -686,6 +704,8 @@ public class BuildingTools : RustPlugin
 
 	public override void OnPlayerConnected( RustPlayer player )
 	{
+		// Only the matching addon should consume the game's primary Hammer action.
+		SendToClient( player, "hammer", "repair" );
 		if ( _config.BlockStructureCrafting && Ready() ) SetHud( player, "crafting", new PluginHudBlock { Text = "1", Css = "display: none" } );
 		if ( _config.HideInteractionRepair ) SetHud( player, "hide-interaction-repair", new PluginHudBlock { Text = "1", Css = "display: none" } );
 		int slot = Math.Clamp( _config.BindSlot, 0, 4 );
@@ -844,7 +864,11 @@ public class BuildingTools : RustPlugin
 		if ( key == "menu" || key == "undo" || (key == "remove" && !_config.UseRadialAddon) ) CancelPlacement( player );
 	}
 
-	public override void OnPlayerDeath( RustPlayer player, RustLegacy.DamageInfo info ) => CancelPlacement( player );
+	public override void OnPlayerDeath( RustPlayer player, RustLegacy.DamageInfo info )
+	{
+		_pendingRepairs.Remove( player.SteamId );
+		CancelPlacement( player );
+	}
 
 	public override bool? CanBuild( RustPlayer player, ItemDefinition item, Vector3 position )
 	{
